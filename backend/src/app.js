@@ -18,20 +18,6 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
-// TEMPORARY (Shibboleth discovery): shows which request header names the app
-// receives through the Shibboleth proxy. Only enabled when DEBUG_HEADERS=true.
-// Returns header NAMES plus the uid value only, never any other header value
-// (the spoof-check value is the spoof key) and never cookies. Remove this
-// block and the DEBUG_HEADERS env var once the names are known.
-if (process.env.DEBUG_HEADERS === 'true') {
-  app.get('/api/debug/headers', (req, res) => {
-    res.json({
-      headerNames: Object.keys(req.headers).sort(),
-      uid: req.get('uid') ?? null,
-    });
-  });
-}
-
 app.use('/api/modules', modulesRouter);
 app.use('/api/lessons', lessonsRouter);
 
