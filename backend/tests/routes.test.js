@@ -3,16 +3,34 @@ import request from 'supertest';
 
 // Route tests never reach Postgres: the connection pool is replaced with a
 // stub whose query() each test programs.
-vi.mock('../src/db.js', () => ({ pool: { query: vi.fn() } }));
+vi.mock('../src/db.js', () => ({ pool: { query: vi.fn(), connect: vi.fn() } }));
+
+// These tests are about the routes, not about signing in (auth.test.js and
+// the integration tests cover that), so the sign-in step is replaced by a
+// stub: the caller's role comes from an `x-test-role` header, defaulting to a
+// student, and no database lookup is made.
+vi.mock('../src/auth.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  authenticate: (req, _res, next) => {
+    req.user = {
+      id: Number(req.get('x-test-user-id') ?? 1),
+      onyen: 'tester',
+      role: req.get('x-test-role') ?? 'student',
+    };
+    next();
+  },
+}));
 
 const { pool } = await import('../src/db.js');
 const { default: app } = await import('../src/app.js');
 
-const ADMIN = { 'x-user-role': 'admin' };
+const ADMIN = { 'x-test-role': 'admin' };
+const SUPER_ADMIN = { 'x-test-role': 'super_admin' };
 const EDITOR_LINK = 'https://docs.google.com/forms/d/ABC/edit';
 
 beforeEach(() => {
   pool.query.mockReset();
+  pool.connect.mockReset();
 });
 
 describe('GET /api/health', () => {
@@ -206,6 +224,150 @@ describe('/api/lessons', () => {
 
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'Lesson not found.' });
+  });
+});
+
+describe('super admin privileges on module routes', () => {
+  it('lets a super admin see draft modules like an admin does', async () => {
+    pool.query.mockResolvedValue({ rows: [] });
+
+    await request(app).get('/api/modules').set(SUPER_ADMIN);
+
+    expect(pool.query.mock.calls[0][0]).not.toContain('published = true');
+  });
+
+  it('lets a super admin create a module', async () => {
+    pool.query.mockResolvedValue({ rows: [{ id: 9, slug: 'x' }] });
+
+    const res = await request(app)
+      .post('/api/modules')
+      .set(SUPER_ADMIN)
+      .send({ slug: 'x', title: 'X' });
+
+    expect(res.status).toBe(201);
+  });
+});
+
+describe('GET /api/auth/me', () => {
+  it("returns the caller's Onyen and role", async () => {
+    const res = await request(app).get('/api/auth/me').set(ADMIN);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ onyen: 'tester', role: 'admin' });
+  });
+});
+
+describe('/api/users is for super admins only', () => {
+  it.each([
+    ['a student', {}],
+    ['an admin', ADMIN],
+  ])('returns 403 for %s on every users route', async (_who, headers) => {
+    for (const [method, url] of [
+      ['get', '/api/users'],
+      ['post', '/api/users'],
+      ['patch', '/api/users/2'],
+    ]) {
+      const res = await request(app)[method](url).set(headers).send({});
+
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: 'Super admin access required.' });
+    }
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('lists users for a super admin', async () => {
+    pool.query.mockResolvedValue({ rows: [{ id: 1, onyen: 'kristtor' }] });
+
+    const res = await request(app).get('/api/users').set(SUPER_ADMIN);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 1, onyen: 'kristtor' }]);
+  });
+});
+
+describe('POST /api/users validation', () => {
+  it.each(['', 'not an onyen', 'a;b', 'x'.repeat(40), 42, null])(
+    'rejects the Onyen %j',
+    async (onyen) => {
+      const res = await request(app)
+        .post('/api/users')
+        .set(SUPER_ADMIN)
+        .send({ onyen, role: 'admin' });
+
+      expect(res.status).toBe(400);
+      expect(pool.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects an unknown role', async () => {
+    const res = await request(app)
+      .post('/api/users')
+      .set(SUPER_ADMIN)
+      .send({ onyen: 'someone', role: 'root' });
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('normalizes the Onyen to lowercase and creates the account', async () => {
+    pool.query.mockResolvedValue({
+      rows: [{ id: 5, onyen: 'someone', role: 'admin', active: true }],
+    });
+
+    const res = await request(app)
+      .post('/api/users')
+      .set({ ...SUPER_ADMIN, 'x-test-user-id': '1' })
+      .send({ onyen: '  SomeOne ', role: 'admin' });
+
+    expect(res.status).toBe(201);
+    expect(pool.query.mock.calls[0][1]).toEqual(['someone', 'admin', 1]);
+  });
+
+  it('returns 409 when that Onyen already has an account', async () => {
+    pool.query.mockResolvedValue({ rows: [] });
+
+    const res = await request(app)
+      .post('/api/users')
+      .set(SUPER_ADMIN)
+      .send({ onyen: 'someone' });
+
+    expect(res.status).toBe(409);
+  });
+});
+
+describe('PATCH /api/users/:id validation', () => {
+  it.each([
+    ['nothing to change', {}],
+    ['an unknown role', { role: 'root' }],
+    ['a non-boolean active', { active: 'no' }],
+  ])('returns 400 for %s', async (_name, body) => {
+    const res = await request(app)
+      .patch('/api/users/2')
+      .set(SUPER_ADMIN)
+      .send(body);
+
+    expect(res.status).toBe(400);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for a non-numeric id', async () => {
+    const res = await request(app)
+      .patch('/api/users/abc')
+      .set(SUPER_ADMIN)
+      .send({ role: 'admin' });
+
+    expect(res.status).toBe(404);
+  });
+
+  it("refuses to change the caller's own account", async () => {
+    const res = await request(app)
+      .patch('/api/users/1')
+      .set({ ...SUPER_ADMIN, 'x-test-user-id': '1' })
+      .send({ role: 'student' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/your own/);
+    expect(pool.connect).not.toHaveBeenCalled();
   });
 });
 

@@ -2,9 +2,11 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { attachUserRole } from './userRole.js';
+import { authenticate } from './auth.js';
+import authRouter from './routes/auth.js';
 import modulesRouter from './routes/modules.js';
 import lessonsRouter from './routes/lessons.js';
+import usersRouter from './routes/users.js';
 
 // The Express app, built but not started. server.js listens on a port; the
 // automated tests import this file directly and drive it with supertest.
@@ -12,14 +14,19 @@ const app = express();
 
 app.use(express.json());
 
-app.use(attachUserRole);
-
+// Public on purpose (before authenticate) so health probes work. It reveals
+// nothing, and the Shibboleth proxy still gates it from the outside.
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
+// Everything below needs a signed-in user: see auth.js.
+app.use('/api', authenticate);
+
+app.use('/api/auth', authRouter);
 app.use('/api/modules', modulesRouter);
 app.use('/api/lessons', lessonsRouter);
+app.use('/api/users', usersRouter);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const distPath = path.join(__dirname, '..', '..', 'frontend', 'dist');

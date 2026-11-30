@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAdmin } from '../requireAdmin.js';
+import { hasRole } from '../roles.js';
 import { asyncHandler } from '../asyncHandler.js';
 import { normalizeQuizFormUrl } from '../quizFormUrl.js';
 
@@ -12,10 +13,9 @@ const router = Router();
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const query =
-      req.userRole === 'admin'
-        ? 'SELECT * FROM modules ORDER BY order_index, id'
-        : 'SELECT * FROM modules WHERE published = true ORDER BY order_index, id';
+    const query = hasRole(req.user, 'admin')
+      ? 'SELECT * FROM modules ORDER BY order_index, id'
+      : 'SELECT * FROM modules WHERE published = true ORDER BY order_index, id';
     const { rows } = await pool.query(query);
     res.json(rows);
   }),
@@ -36,7 +36,7 @@ router.get(
     if (!moduleRow) {
       return res.status(404).json({ error: 'Module not found.' });
     }
-    if (!moduleRow.published && req.userRole !== 'admin') {
+    if (!moduleRow.published && !hasRole(req.user, 'admin')) {
       return res.status(404).json({ error: 'Module not found.' });
     }
 
