@@ -39,7 +39,7 @@ function renderEditor() {
 }
 
 const quizField = () =>
-  screen.findByLabelText('Google Form link or embed code');
+  screen.findByLabelText('Quiz link or Google Form embed code');
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -88,7 +88,7 @@ describe('ModuleEditor quiz section', () => {
     expect(screen.queryByText('Quiz saved.')).not.toBeInTheDocument();
     expect(screen.getByText('None attached')).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Remove quiz' }),
+      screen.queryByRole('link', { name: 'Preview as student' }),
     ).not.toBeInTheDocument();
   });
 
@@ -105,8 +105,6 @@ describe('ModuleEditor quiz section', () => {
     expect(await screen.findByText('Quiz removed.')).toBeInTheDocument();
     expect(screen.getByText('None attached')).toBeInTheDocument();
     expect(await quizField()).toHaveValue('');
-    expect(
-      screen.queryByRole('button', { name: 'Remove quiz' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove quiz' })).toBeDisabled();
   });
 });

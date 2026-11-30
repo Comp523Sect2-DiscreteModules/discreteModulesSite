@@ -39,20 +39,31 @@ describe('normalizeQuizFormUrl', () => {
     expect(result.value).not.toContain('&amp;');
   });
 
-  // BU-05
+  // BU-05: other sites are kept as ordinary links (never embedded).
   it.each([
     'https://evil.com/forms/d/e/ABC/viewform',
     'https://docs.google.com.evil.com/forms/d/e/ABC/viewform',
+  ])('stores %s as an external link, not an embedded form', (input) => {
+    expect(normalizeQuizFormUrl(input)).toEqual({ value: input });
+  });
+
+  // BU-05b: Google Form links that are not safe to embed are rejected.
+  it.each([
     'http://docs.google.com/forms/d/e/ABC/viewform',
     'https://docs.google.com:8080/forms/d/e/ABC/viewform',
-    'javascript:alert(1)',
-  ])('rejects %s as not a Google Form', (input) => {
+  ])('rejects %s as a Google Form that cannot be embedded', (input) => {
     const result = normalizeQuizFormUrl(input);
 
     expect(result.value).toBeUndefined();
-    expect(result.error).toMatch(
-      /^The quiz must be a Google Form \(docs\.google\.com\)\./,
-    );
+    expect(result.error).toMatch(/^Google Forms must use a plain https:\/\//);
+  });
+
+  // BU-05c: only http(s) links are accepted at all.
+  it('rejects javascript: links', () => {
+    const result = normalizeQuizFormUrl('javascript:alert(1)');
+
+    expect(result.value).toBeUndefined();
+    expect(result.error).toMatch(/^The quiz link must start with https:\/\//);
   });
 
   // BU-06
