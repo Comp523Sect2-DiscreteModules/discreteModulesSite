@@ -140,13 +140,6 @@ export default function ModuleEditor() {
             </h2>
             <span className="text-meta text-muted">
               Changes save automatically when you leave a field.
-              {module.slug && (
-                <>
-                  {' '}
-                  Slug:{' '}
-                  <span className="font-mono text-ink-2">{module.slug}</span>
-                </>
-              )}
             </span>
           </div>
           <div>

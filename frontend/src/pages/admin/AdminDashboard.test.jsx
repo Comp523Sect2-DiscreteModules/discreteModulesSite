@@ -98,7 +98,7 @@ describe('AdminDashboard', () => {
     expect(api.updateModule).toHaveBeenCalledWith(2, { published: false });
   });
 
-  it('creates a new module as a draft, filling the slug from the title', async () => {
+  it('creates a new module as a draft, with just a title', async () => {
     const user = userEvent.setup();
     renderDashboard();
 
@@ -107,11 +107,10 @@ describe('AdminDashboard', () => {
     expect(create).toBeDisabled();
 
     await user.type(screen.getByLabelText('Title'), 'Graph Theory');
-    expect(screen.getByLabelText('Slug')).toHaveValue('graph-theory');
+    expect(screen.queryByLabelText('Slug')).toBeNull();
     await user.click(create);
 
     expect(api.createModule).toHaveBeenCalledWith({
-      slug: 'graph-theory',
       title: 'Graph Theory',
       description: '',
       published: false,

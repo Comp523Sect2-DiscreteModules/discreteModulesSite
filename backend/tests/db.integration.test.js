@@ -73,7 +73,7 @@ describe('seed data through the API', () => {
     await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'draft-module', title: 'Draft Module' });
+      .send({ title: 'Draft Module' });
 
     const res = await request(app).get('/api/modules').set(ADMIN);
 
@@ -86,7 +86,7 @@ describe('seed data through the API', () => {
     await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'draft-module', title: 'Draft Module' });
+      .send({ title: 'Draft Module' });
 
     const res = await request(app).get('/api/modules').set(SUPER);
 
@@ -100,7 +100,7 @@ describe('creating a module', () => {
     const res = await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'graph-theory', title: 'Graph Theory' });
+      .send({ title: 'Graph Theory' });
 
     expect(res.status).toBe(201);
     // The seed has two modules (order_index 1 and 2), so the next one is 3.
@@ -109,7 +109,7 @@ describe('creating a module', () => {
 
     // ...and a student still cannot see it.
     const student = await request(app).get('/api/modules').set(STUDENT);
-    expect(student.body.map((m) => m.slug)).not.toContain('graph-theory');
+    expect(student.body.map((m) => m.title)).not.toContain('Graph Theory');
   });
 });
 
@@ -193,7 +193,7 @@ describe('signing in', () => {
     const res = await request(app)
       .post('/api/modules')
       .set({ ...STUDENT, 'x-user-role': 'admin' })
-      .send({ slug: 'sneaky', title: 'Sneaky' });
+      .send({ title: 'Sneaky' });
 
     expect(res.status).toBe(403);
   });
@@ -202,7 +202,7 @@ describe('signing in', () => {
     const create = await request(app)
       .post('/api/modules')
       .set(STUDENT)
-      .send({ slug: 'x', title: 'X' });
+      .send({ title: 'X' });
     const users = await request(app).get('/api/users').set(STUDENT);
 
     expect(create.status).toBe(403);
@@ -269,7 +269,7 @@ describe('managing users (super admin)', () => {
     const denied = await request(app)
       .post('/api/modules')
       .set(STUDENT)
-      .send({ slug: 'one', title: 'One' });
+      .send({ title: 'One' });
     expect(denied.status).toBe(403);
 
     const promote = await request(app)
@@ -282,7 +282,7 @@ describe('managing users (super admin)', () => {
     const allowed = await request(app)
       .post('/api/modules')
       .set(STUDENT)
-      .send({ slug: 'one', title: 'One' });
+      .send({ title: 'One' });
     expect(allowed.status).toBe(201);
 
     await request(app)
@@ -292,7 +292,7 @@ describe('managing users (super admin)', () => {
     const deniedAgain = await request(app)
       .post('/api/modules')
       .set(STUDENT)
-      .send({ slug: 'two', title: 'Two' });
+      .send({ title: 'Two' });
     expect(deniedAgain.status).toBe(403);
   });
 
@@ -511,7 +511,7 @@ describe('lesson documents', () => {
     const mod = await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'draft-docs', title: 'Draft docs' });
+      .send({ title: 'Draft docs' });
     const lesson = await request(app)
       .post('/api/lessons')
       .set(ADMIN)
@@ -550,7 +550,7 @@ describe('lesson documents', () => {
     const mod = await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'to-delete', title: 'To delete' });
+      .send({ title: 'To delete' });
     const lesson = await request(app)
       .post('/api/lessons')
       .set(ADMIN)

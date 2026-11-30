@@ -34,7 +34,6 @@ CREATE TABLE users (
 
 CREATE TABLE modules (
   id SERIAL PRIMARY KEY,
-  slug TEXT UNIQUE NOT NULL,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   published BOOLEAN NOT NULL DEFAULT true,

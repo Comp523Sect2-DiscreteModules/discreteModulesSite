@@ -8,10 +8,6 @@ import { ATTACHMENT_COLUMNS } from './attachments.js';
 
 const router = Router();
 
-// A slug is the module's URL-friendly name: lowercase letters and digits,
-// with single hyphens between words (e.g. "set-theory").
-const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-
 // GET /api/modules
 // Students see only published modules; admins see everything so they can
 // find and edit drafts too.
@@ -73,17 +69,17 @@ router.post(
   '/',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const { slug, title, description = '', published = false } = req.body;
+    const { title, description = '', published = false } = req.body;
 
-    if (!slug || !title) {
-      return res.status(400).json({ error: 'slug and title are required.' });
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ error: 'A module needs a title.' });
     }
 
     const { rows } = await pool.query(
-      `INSERT INTO modules (slug, title, description, published, order_index)
-     VALUES ($1, $2, $3, $4, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM modules))
+      `INSERT INTO modules (title, description, published, order_index)
+     VALUES ($1, $2, $3, (SELECT COALESCE(MAX(order_index), 0) + 1 FROM modules))
      RETURNING *`,
-      [slug, title, description, published],
+      [title, description, published],
     );
 
     res.status(201).json(rows[0]);
@@ -134,7 +130,7 @@ router.put(
   }),
 );
 
-// PUT /api/modules/:id  (admin only) -> edit title/description/slug/published
+// PUT /api/modules/:id  (admin only) -> edit title/description/published
 // and the module's practice-quiz Google Form.
 //
 // Most fields use COALESCE, so omitting one leaves it unchanged. quiz_form_url
@@ -147,17 +143,6 @@ router.put(
     const { id } = req.params;
     const { title, description, published } = req.body;
 
-    let slug = null;
-    if (req.body.slug !== undefined) {
-      slug = String(req.body.slug).trim();
-      if (!SLUG_PATTERN.test(slug)) {
-        return res.status(400).json({
-          error:
-            'A slug can only use lowercase letters, numbers and single hyphens.',
-        });
-      }
-    }
-
     const updatesQuizForm = 'quiz_form_url' in req.body;
     let quizFormUrl = null;
 
@@ -169,29 +154,17 @@ router.put(
       quizFormUrl = result.value;
     }
 
-    let rows;
-    try {
-      ({ rows } = await pool.query(
-        `UPDATE modules
+    const { rows } = await pool.query(
+      `UPDATE modules
      SET title = COALESCE($1, title),
          description = COALESCE($2, description),
          published = COALESCE($3, published),
          quiz_form_url = CASE WHEN $4::boolean THEN $5::text ELSE quiz_form_url END,
-         slug = COALESCE($7, slug),
          updated_at = now()
      WHERE id = $6
      RETURNING *`,
-        [title, description, published, updatesQuizForm, quizFormUrl, id, slug],
-      ));
-    } catch (err) {
-      // 23505 = unique_violation: another module already has this slug.
-      if (err.code === '23505') {
-        return res
-          .status(409)
-          .json({ error: 'Another module already uses that slug.' });
-      }
-      throw err;
-    }
+      [title, description, published, updatesQuizForm, quizFormUrl, id],
+    );
 
     if (!rows[0]) {
       return res.status(404).json({ error: 'Module not found.' });

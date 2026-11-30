@@ -68,6 +68,18 @@ async function start() {
     );
   }
 
+  // Modules used to have a "slug" column (required and unique) that nothing
+  // read. Databases created back then still have it, and its NOT NULL
+  // constraint would make every new module fail now that we don't send one.
+  try {
+    await pool.query('ALTER TABLE modules DROP COLUMN IF EXISTS slug');
+  } catch (err) {
+    console.warn(
+      `Could not drop the unused modules.slug column (${err.message}). ` +
+        'Creating modules will fail until it is dropped; see the README.',
+    );
+  }
+
   // Lesson documents (PDFs and slides). Like the column above, this lets a
   // database created before the feature pick it up without being reset.
   // The script only uses CREATE ... IF NOT EXISTS, so repeating it is safe.

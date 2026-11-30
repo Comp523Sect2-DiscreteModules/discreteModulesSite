@@ -90,12 +90,12 @@ describe('api error handling', () => {
     mockFetch({
       ok: false,
       status: 400,
-      json: async () => ({ error: 'slug and title are required.' }),
+      json: async () => ({ error: 'A module needs a title.' }),
     });
 
     const error = await api.createModule({}).catch((e) => e);
 
-    expect(error.message).toBe('slug and title are required.');
+    expect(error.message).toBe('A module needs a title.');
     expect(error.status).toBe(400);
   });
 

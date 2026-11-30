@@ -108,7 +108,7 @@ describe('POST /api/modules', () => {
   it('returns 403 for a student and writes nothing', async () => {
     const res = await request(app)
       .post('/api/modules')
-      .send({ slug: 'graphs', title: 'Graphs' });
+      .send({ title: 'Graphs' });
 
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ error: 'Admin access required.' });
@@ -120,17 +120,16 @@ describe('POST /api/modules', () => {
     const res = await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'graphs' });
+      .send({ title: '   ' });
 
     expect(res.status).toBe(400);
-    expect(res.body).toEqual({ error: 'slug and title are required.' });
+    expect(res.body).toEqual({ error: 'A module needs a title.' });
     expect(pool.query).not.toHaveBeenCalled();
   });
 
   it('creates the module and returns 201 for a valid body', async () => {
     const created = {
       id: 4,
-      slug: 'graphs',
       title: 'Graphs',
       published: false,
     };
@@ -139,17 +138,12 @@ describe('POST /api/modules', () => {
     const res = await request(app)
       .post('/api/modules')
       .set(ADMIN)
-      .send({ slug: 'graphs', title: 'Graphs' });
+      .send({ title: 'Graphs' });
 
     expect(res.status).toBe(201);
     expect(res.body).toEqual(created);
-    // slug, title, description (default ''), published (default false)
-    expect(pool.query.mock.calls[0][1]).toEqual([
-      'graphs',
-      'Graphs',
-      '',
-      false,
-    ]);
+    // title, description (default ''), published (default false)
+    expect(pool.query.mock.calls[0][1]).toEqual(['Graphs', '', false]);
   });
 });
 
@@ -240,12 +234,12 @@ describe('super admin privileges on module routes', () => {
   });
 
   it('lets a super admin create a module', async () => {
-    pool.query.mockResolvedValue({ rows: [{ id: 9, slug: 'x' }] });
+    pool.query.mockResolvedValue({ rows: [{ id: 9 }] });
 
     const res = await request(app)
       .post('/api/modules')
       .set(SUPER_ADMIN)
-      .send({ slug: 'x', title: 'X' });
+      .send({ title: 'X' });
 
     expect(res.status).toBe(201);
   });
@@ -401,51 +395,5 @@ describe('unknown routes and server errors', () => {
     expect(consoleError).toHaveBeenCalled();
 
     consoleError.mockRestore();
-  });
-});
-
-describe('PUT /api/modules/:id slug', () => {
-  const put = (body) =>
-    request(app).put('/api/modules/3').set(ADMIN).send(body);
-
-  it('saves a valid slug (trimmed)', async () => {
-    pool.query.mockResolvedValueOnce({ rows: [{ id: 3, slug: 'set-theory' }] });
-
-    const res = await put({ slug: '  set-theory ' });
-
-    expect(res.status).toBe(200);
-    expect(pool.query.mock.calls[0][1][6]).toBe('set-theory');
-  });
-
-  it('leaves the slug alone when none is sent', async () => {
-    pool.query.mockResolvedValueOnce({ rows: [{ id: 3 }] });
-
-    await put({ title: 'New title' });
-
-    expect(pool.query.mock.calls[0][1][6]).toBeNull();
-  });
-
-  it.each(['Set Theory', 'set--theory', '-set', 'set-', '', 'a_b', 'é'])(
-    'rejects the invalid slug %j without touching the database',
-    async (slug) => {
-      const res = await put({ slug });
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toMatch(/slug/i);
-      expect(pool.query).not.toHaveBeenCalled();
-    },
-  );
-
-  it('answers 409 when another module already has the slug', async () => {
-    pool.query.mockRejectedValueOnce(
-      Object.assign(new Error('duplicate key'), { code: '23505' }),
-    );
-
-    const res = await put({ slug: 'taken' });
-
-    expect(res.status).toBe(409);
-    expect(res.body).toEqual({
-      error: 'Another module already uses that slug.',
-    });
   });
 });

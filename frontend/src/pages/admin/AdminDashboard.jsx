@@ -23,23 +23,11 @@ const FILTERS = [
   { id: 'draft', label: 'Drafts' },
 ];
 
-const slugify = (t) =>
-  t
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-
 export default function AdminDashboard() {
   const [modules, setModules] = useState(null);
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
-  const [newModule, setNewModule] = useState({
-    slug: '',
-    title: '',
-    description: '',
-  });
-  const [slugTouched, setSlugTouched] = useState(false);
+  const [newModule, setNewModule] = useState({ title: '', description: '' });
   const [filter, setFilter] = useState('all');
   const [pendingId, setPendingId] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -119,10 +107,9 @@ export default function AdminDashboard() {
 
   async function handleCreate(e) {
     e.preventDefault();
-    if (!newModule.slug || !newModule.title) return;
+    if (!newModule.title.trim()) return;
     await api.createModule({ ...newModule, published: false });
-    setNewModule({ slug: '', title: '', description: '' });
-    setSlugTouched(false);
+    setNewModule({ title: '', description: '' });
     setCreating(false);
     refresh();
   }
@@ -325,9 +312,6 @@ export default function AdminDashboard() {
               <span className="truncate text-[15px] font-semibold text-ink">
                 {m.title}
               </span>
-              <span className="truncate font-mono text-meta text-muted">
-                {m.slug}
-              </span>
             </div>
             <div role="cell" className="flex items-center gap-2.5">
               <PublishSwitch
@@ -383,9 +367,6 @@ export default function AdminDashboard() {
             <div className="flex items-start justify-between gap-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="font-semibold">{m.title}</span>
-                <span className="truncate font-mono text-meta text-muted">
-                  {m.slug}
-                </span>
               </div>
               <div className="flex items-center gap-2">
                 <DeleteButton module={m} onClick={setDeleteTarget} />
@@ -449,13 +430,7 @@ export default function AdminDashboard() {
       {creating && (
         <NewModuleDrawer
           value={newModule}
-          onChange={(next) => {
-            if (next.title !== newModule.title && !slugTouched) {
-              next = { ...next, slug: slugify(next.title) };
-            }
-            setNewModule(next);
-          }}
-          onSlugEdit={() => setSlugTouched(true)}
+          onChange={setNewModule}
           onSubmit={handleCreate}
           onClose={() => setCreating(false)}
         />
@@ -542,11 +517,11 @@ function PublishSwitch({ module: m, pending, onToggle }) {
   );
 }
 
-function NewModuleDrawer({ value, onChange, onSlugEdit, onSubmit, onClose }) {
+function NewModuleDrawer({ value, onChange, onSubmit, onClose }) {
   const firstField = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const canCreate = value.title.trim() && value.slug.trim();
+  const canCreate = value.title.trim();
 
   // Runs once on open: focus the first field, close on Escape, lock page scroll.
   useEffect(() => {
@@ -606,25 +581,6 @@ function NewModuleDrawer({ value, onChange, onSlugEdit, onSubmit, onClose }) {
               className="input h-11"
               required
             />
-          </div>
-          <div>
-            <label htmlFor="nm-slug" className="label">
-              Slug
-            </label>
-            <input
-              id="nm-slug"
-              value={value.slug}
-              onChange={(e) => {
-                onSlugEdit();
-                onChange({ ...value, slug: e.target.value });
-              }}
-              placeholder="e.g. graph-theory"
-              className="input h-11 font-mono text-[15px]"
-              required
-            />
-            <p className="hint">
-              URL-safe id. Filled in from the title; you can edit it.
-            </p>
           </div>
           <div>
             <label htmlFor="nm-desc" className="label">

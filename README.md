@@ -162,6 +162,9 @@ embedded). Google Form links are the only ones embedded in the page. The
 
 ### Upgrading an existing database
 
+Modules no longer have a `slug` (nothing used it). The server drops the old column
+on startup, so existing databases need no manual step.
+
 The `users` table changed shape when Shibboleth sign-in was added (Onyen
 required, a `super_admin` role, `active`, and audit columns). The app refuses to
 start against the old shape. It was never populated, so to keep your modules and

@@ -1,16 +1,16 @@
 -- Sample content so the student view has something real to open,
 -- and so the lecture page can demonstrate MathJax rendering end to end.
 
-INSERT INTO modules (slug, title, description, published, order_index) VALUES
-  ('propositional-logic', 'Propositional Logic', 'Statements, connectives, truth tables, and logical equivalence.', true, 1),
-  ('set-theory', 'Set Theory', 'Sets, operations, and set identities.', true, 2);
+INSERT INTO modules (title, description, published, order_index) VALUES
+  ('Propositional Logic', 'Statements, connectives, truth tables, and logical equivalence.', true, 1),
+  ('Set Theory', 'Sets, operations, and set identities.', true, 2);
 
 -- Using dollar-quoting ($lesson$ ... $lesson$) for the lesson body so we can
 -- write literal backslashes (needed for LaTeX commands like \neg, \land)
 -- and literal apostrophes without any escaping gymnastics.
 INSERT INTO lessons (module_id, title, content_md, video_url, order_index) VALUES
 (
-  (SELECT id FROM modules WHERE slug = 'propositional-logic'),
+  (SELECT id FROM modules WHERE title = 'Propositional Logic'),
   'Logical Connectives and Truth Tables',
   $lesson$## Logical Connectives
 
