@@ -1,32 +1,71 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+import { api } from '../api.js';
+import { setProgressUser } from '../progress.js';
 
-// This is a stand-in for real Onyen/SSO-based authentication (see spec
-// section 3.3). For the base layer, "signing in" just means picking a role
-// on a local screen; the chosen role is sent to the API as the x-user-role
-// header (see backend/src/server.js) so admin routes can be gated.
-// Replace this whole file with a real session once SSO integration lands.
+// Who is signed in is decided by the server. The UNC Shibboleth proxy in front
+// of the app handles the actual sign-in; by the time this page loads, the
+// person already has a UNC session. We just ask the backend who they are and
+// what role they have (GET /api/auth/me) and hold the answer here.
+//
+// The role is only used to decide what to SHOW. The backend re-checks it on
+// every request, so editing this state in dev tools gains nothing.
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const stored = localStorage.getItem('dmra_mock_user');
-    return stored ? JSON.parse(stored) : null;
+export const isAdmin = (user) =>
+  user?.role === 'admin' || user?.role === 'super_admin';
+export const isSuperAdmin = (user) => user?.role === 'super_admin';
+
+export const roleLabel = (role) =>
+  role === 'super_admin'
+    ? 'Super admin'
+    : role === 'admin'
+      ? 'Administrator'
+      : 'Student';
+
+const LOGOUT_URL = '/Shibboleth.sso/Logout';
+const goTo = (url) => window.location.assign(url);
+
+// `navigate` is only a parameter so tests can observe where sign-out goes.
+export function AuthProvider({ children, navigate = goTo }) {
+  const [state, setState] = useState({
+    loading: true,
+    user: null,
+    error: null,
   });
 
-  useEffect(() => {
-    if (user) {
-      localStorage.setItem('dmra_mock_user', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('dmra_mock_user');
-    }
-  }, [user]);
+  const load = useCallback(() => {
+    let cancelled = false;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    api
+      .getMe()
+      .then((user) => {
+        if (cancelled) return;
+        setProgressUser(user.onyen);
+        setState({ loading: false, user, error: null });
+      })
+      .catch((error) => {
+        if (!cancelled) setState({ loading: false, user: null, error });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const signIn = (name, role) => setUser({ name, role });
-  const signOut = () => setUser(null);
+  useEffect(() => load(), [load]);
+
+  // Ends the Shibboleth session. UNC's own single sign-on session may outlive
+  // it, so signing back in can be instant.
+  const signOut = () => navigate(LOGOUT_URL);
 
   return (
-    <AuthContext.Provider value={{ user, signIn, signOut }}>
+    <AuthContext.Provider value={{ ...state, retry: load, signOut }}>
       {children}
     </AuthContext.Provider>
   );
