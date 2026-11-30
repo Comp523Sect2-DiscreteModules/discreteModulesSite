@@ -14,6 +14,7 @@ import {
   TrashIcon,
 } from '../../components/Icons.jsx';
 import QuizLink from '../../components/QuizLink.jsx';
+import LessonDocumentsEditor from './LessonDocumentsEditor.jsx';
 import { ErrorState, PublishBadge, Skeleton } from '../../components/ui.jsx';
 import { isEmbeddedForm } from '../../quiz.js';
 
@@ -325,8 +326,18 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="truncate font-semibold">{lesson.title}</h3>
-          {lesson.video_url && (
-            <span className="text-meta text-muted">Includes video</span>
+          {(lesson.video_url || lesson.attachments?.length > 0) && (
+            <span className="text-meta text-muted">
+              {[
+                lesson.video_url && 'Includes video',
+                lesson.attachments?.length > 0 &&
+                  `${lesson.attachments.length} ${
+                    lesson.attachments.length === 1 ? 'document' : 'documents'
+                  }`,
+              ]
+                .filter(Boolean)
+                .join(' � ')}
+            </span>
           )}
         </div>
         {dirty && (
@@ -372,6 +383,8 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
           </p>
         </ConfirmDialog>
       )}
+
+      <LessonDocumentsEditor lesson={lesson} onChanged={onSaved} />
 
       {editing ? (
         <div

@@ -10,6 +10,7 @@ import {
 import MathContent, { extractHeadings } from '../../components/MathContent.jsx';
 import { ArrowLeftIcon } from '../../components/Icons.jsx';
 import QuizLink from '../../components/QuizLink.jsx';
+import { LessonDocuments } from '../../components/DocumentViewer.jsx';
 import {
   EmptyState,
   ErrorState,
@@ -125,6 +126,7 @@ export default function LecturePage() {
   if (!module) return <LectureSkeleton />;
 
   const hasVideo = module.lessons.some((l) => l.video_url);
+  const hasDocuments = module.lessons.some((l) => l.attachments?.length);
 
   return (
     <>
@@ -216,6 +218,7 @@ export default function LecturePage() {
                   {module.lessons.length === 1 ? 'lesson' : 'lessons'}
                 </Chip>
                 {hasVideo && <Chip>Video</Chip>}
+                {hasDocuments && <Chip>Slides &amp; documents</Chip>}
                 {module.quiz_form_url && <Chip>Practice quiz</Chip>}
               </div>
             </header>
@@ -266,6 +269,8 @@ export default function LecturePage() {
                   markdown={lesson.content_md}
                   idPrefix={`l${lesson.id}-`}
                 />
+
+                <LessonDocuments attachments={lesson.attachments} />
               </section>
             ))}
 

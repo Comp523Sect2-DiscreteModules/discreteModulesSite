@@ -8,6 +8,7 @@
 -- longer created, but it is still dropped here so re-running this script on a
 -- database that has it doesn't fail on its foreign key to `modules`.
 DROP TABLE IF EXISTS quiz_questions;
+DROP TABLE IF EXISTS lesson_attachments;
 DROP TABLE IF EXISTS lessons;
 DROP TABLE IF EXISTS modules;
 DROP TABLE IF EXISTS users;

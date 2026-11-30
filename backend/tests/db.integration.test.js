@@ -25,6 +25,7 @@ const dbDir = path.join(
   'db',
 );
 const schema = readFileSync(path.join(dbDir, 'schema.sql'), 'utf8');
+const attachments = readFileSync(path.join(dbDir, 'attachments.sql'), 'utf8');
 const seed = readFileSync(path.join(dbDir, 'seed.sql'), 'utf8');
 
 // Requests look exactly like the ones the Shibboleth proxy forwards: the
@@ -40,6 +41,7 @@ const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSabc123/viewform';
 
 async function resetDatabase() {
   await pool.query(schema);
+  await pool.query(attachments);
   await pool.query(seed);
   await pool.query(
     `INSERT INTO users (onyen, role) VALUES
@@ -459,5 +461,103 @@ describe('bootstrapping the first super admin', () => {
       role: 'super_admin',
       active: true,
     });
+  });
+});
+
+describe('lesson documents', () => {
+  const PDF = Buffer.from('%PDF-1.7 a tiny stand-in for a real document');
+  const post = (lessonId, name, body, headers = ADMIN) =>
+    request(app)
+      .post(`/api/lessons/${lessonId}/attachments`)
+      .query({ name })
+      .set(headers)
+      .set('Content-Type', 'application/octet-stream')
+      .send(body);
+
+  it('stores a PDF, lists it on the lesson without its bytes, and serves it back', async () => {
+    const up = await post(1, 'Week 1 notes.pdf', PDF);
+    expect(up.status).toBe(201);
+    expect(up.body).toMatchObject({
+      lesson_id: 1,
+      title: 'Week 1 notes',
+      source_type: 'pdf',
+      size_bytes: PDF.length,
+      order_index: 1,
+    });
+    expect(up.body.content).toBeUndefined();
+
+    const mod = await request(app).get('/api/modules/1').set(STUDENT);
+    const lesson = mod.body.lessons.find((l) => l.id === 1);
+    expect(lesson.attachments).toHaveLength(1);
+    expect(lesson.attachments[0].id).toBe(up.body.id);
+    expect(lesson.attachments[0].content).toBeUndefined();
+
+    const file = await request(app)
+      .get(`/api/attachments/${up.body.id}/file`)
+      .set(STUDENT);
+    expect(file.status).toBe(200);
+    expect(file.headers['content-type']).toBe('application/pdf');
+    expect(Buffer.compare(file.body, PDF)).toBe(0);
+  });
+
+  it('numbers documents in upload order within a lesson', async () => {
+    await post(1, 'a.pdf', PDF);
+    const second = await post(1, 'b.pdf', PDF);
+
+    expect(second.body.order_index).toBe(2);
+  });
+
+  it("keeps a draft module's documents from students", async () => {
+    const mod = await request(app)
+      .post('/api/modules')
+      .set(ADMIN)
+      .send({ slug: 'draft-docs', title: 'Draft docs' });
+    const lesson = await request(app)
+      .post('/api/lessons')
+      .set(ADMIN)
+      .send({ module_id: mod.body.id, title: 'L' });
+    const up = await post(lesson.body.id, 'secret.pdf', PDF);
+
+    const url = `/api/attachments/${up.body.id}/file`;
+    expect((await request(app).get(url).set(STUDENT)).status).toBe(404);
+    expect((await request(app).get(url).set(ADMIN)).status).toBe(200);
+  });
+
+  it('refuses students, and rejects files that are not what they claim', async () => {
+    expect((await post(1, 'a.pdf', PDF, STUDENT)).status).toBe(403);
+    expect((await post(1, 'a.pdf', Buffer.from('not a pdf'))).status).toBe(415);
+    expect((await post(9999, 'a.pdf', PDF)).status).toBe(404);
+  });
+
+  it('renames and deletes, and disappears with its lesson or module', async () => {
+    const a = await post(1, 'a.pdf', PDF);
+    const renamed = await request(app)
+      .patch(`/api/attachments/${a.body.id}`)
+      .set(ADMIN)
+      .send({ title: 'Better title' });
+    expect(renamed.body.title).toBe('Better title');
+
+    const del = await request(app)
+      .delete(`/api/attachments/${a.body.id}`)
+      .set(ADMIN);
+    expect(del.status).toBe(204);
+
+    await post(1, 'b.pdf', PDF);
+    await request(app).delete('/api/lessons/1').set(ADMIN);
+    const left = await pool.query('SELECT 1 FROM lesson_attachments');
+    expect(left.rows).toHaveLength(0);
+
+    const mod = await request(app)
+      .post('/api/modules')
+      .set(ADMIN)
+      .send({ slug: 'to-delete', title: 'To delete' });
+    const lesson = await request(app)
+      .post('/api/lessons')
+      .set(ADMIN)
+      .send({ module_id: mod.body.id, title: 'L' });
+    await post(lesson.body.id, 'c.pdf', PDF);
+    await request(app).delete(`/api/modules/${mod.body.id}`).set(ADMIN);
+    const left2 = await pool.query('SELECT 1 FROM lesson_attachments');
+    expect(left2.rows).toHaveLength(0);
   });
 });

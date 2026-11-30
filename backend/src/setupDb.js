@@ -10,6 +10,10 @@ async function run() {
     path.join(__dirname, '..', 'db', 'schema.sql'),
     'utf8',
   );
+  const attachments = readFileSync(
+    path.join(__dirname, '..', 'db', 'attachments.sql'),
+    'utf8',
+  );
   const seed = readFileSync(
     path.join(__dirname, '..', 'db', 'seed.sql'),
     'utf8',
@@ -17,6 +21,9 @@ async function run() {
 
   console.log('Applying schema.sql ...');
   await pool.query(schema);
+
+  console.log('Applying attachments.sql ...');
+  await pool.query(attachments);
 
   console.log('Applying seed.sql ...');
   await pool.query(seed);

@@ -147,3 +147,59 @@ describe('an expired UNC session', () => {
     expect(browser.reload).not.toHaveBeenCalled();
   });
 });
+
+describe('document uploads', () => {
+  it('sends the raw file as the body with its name in the URL', async () => {
+    const fetchMock = mockFetch({ ...ok({ id: 1 }), status: 201 });
+    const file = new File(['bytes'], 'Week 1 & 2.pptx');
+
+    await api.uploadAttachment(7, file);
+
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe('/api/lessons/7/attachments?name=Week%201%20%26%202.pptx');
+    expect(options.method).toBe('POST');
+    expect(options.body).toBe(file);
+    expect(options.headers['Content-Type']).toBe('application/octet-stream');
+  });
+
+  it('surfaces the server message when an upload is refused', async () => {
+    mockFetch({
+      ok: false,
+      status: 501,
+      json: async () => ({ error: 'PowerPoint conversion is not available.' }),
+    });
+
+    await expect(
+      api.uploadAttachment(7, new File(['x'], 'a.pptx')),
+    ).rejects.toMatchObject({
+      message: 'PowerPoint conversion is not available.',
+      status: 501,
+    });
+  });
+
+  it('downloads a document as bytes', async () => {
+    const bytes = new ArrayBuffer(4);
+    const fetchMock = mockFetch({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => bytes,
+    });
+
+    expect(await api.getAttachmentFile(9)).toBe(bytes);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/attachments/9/file');
+  });
+
+  it('renames and deletes through /attachments/:id', async () => {
+    const fetchMock = mockFetch({ ok: true, status: 204 });
+
+    await api.renameAttachment(9, 'New');
+    await api.deleteAttachment(9);
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/attachments/9');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: 'PATCH',
+      body: JSON.stringify({ title: 'New' }),
+    });
+    expect(fetchMock.mock.calls[1][1].method).toBe('DELETE');
+  });
+});

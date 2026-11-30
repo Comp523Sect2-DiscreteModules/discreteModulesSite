@@ -41,7 +41,9 @@ function reloadToSignIn() {
   return true;
 }
 
-async function request(path, options = {}) {
+// Sends the request and returns the Response once it is known to be a success.
+// Failures become an Error carrying the server's message and `status`.
+async function send(path, options = {}) {
   let res;
   try {
     res = await fetch(`/api${path}`, {
@@ -67,6 +69,11 @@ async function request(path, options = {}) {
     error.status = res.status;
     throw error;
   }
+  return res;
+}
+
+async function request(path, options = {}) {
+  const res = await send(path, options);
   return res.status === 204 ? null : res.json();
 }
 
@@ -84,6 +91,24 @@ export const api = {
   reorderModules: (ids) => request('/modules/reorder', json('PUT', { ids })),
   updateLesson: (id, data) => request(`/lessons/${id}`, json('PUT', data)),
   createLesson: (data) => request('/lessons', json('POST', data)),
+
+  // Lesson documents. The file is sent as the raw request body (the name goes
+  // in the URL), and PowerPoints are converted to PDF by the server.
+  uploadAttachment: (lessonId, file) =>
+    request(
+      `/lessons/${lessonId}/attachments?name=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        body: file,
+        headers: { 'Content-Type': 'application/octet-stream' },
+      },
+    ),
+  renameAttachment: (id, title) =>
+    request(`/attachments/${id}`, json('PATCH', { title })),
+  deleteAttachment: (id) => request(`/attachments/${id}`, { method: 'DELETE' }),
+  // The PDF's bytes, ready for the viewer.
+  getAttachmentFile: async (id) =>
+    (await send(`/attachments/${id}/file`)).arrayBuffer(),
 
   // Super admin only.
   getUsers: () => request('/users'),

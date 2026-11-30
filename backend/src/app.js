@@ -7,6 +7,7 @@ import authRouter from './routes/auth.js';
 import modulesRouter from './routes/modules.js';
 import lessonsRouter from './routes/lessons.js';
 import usersRouter from './routes/users.js';
+import attachmentsRouter, { MAX_UPLOAD_MB } from './routes/attachments.js';
 
 // The Express app, built but not started. server.js listens on a port; the
 // automated tests import this file directly and drive it with supertest.
@@ -27,6 +28,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/modules', modulesRouter);
 app.use('/api/lessons', lessonsRouter);
 app.use('/api/users', usersRouter);
+app.use('/api', attachmentsRouter);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const distPath = path.join(__dirname, '..', '..', 'frontend', 'dist');
@@ -48,6 +50,12 @@ app.get('*', (_req, res) => res.sendFile(path.join(distPath, 'index.html')));
 // routes) lands here instead of crashing the process. Logs the real error
 // server-side but returns a generic message to the client.
 app.use((err, _req, res, _next) => {
+  // An upload over the size limit is the sender's mistake, not a crash.
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({
+      error: `That file is too large (limit ${MAX_UPLOAD_MB} MB).`,
+    });
+  }
   console.error('Request failed:', err);
   res.status(500).json({
     error: 'Something went wrong on the server. Check the backend logs.',

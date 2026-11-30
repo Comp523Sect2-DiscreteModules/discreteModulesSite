@@ -101,6 +101,36 @@ every page. To act as someone else, run
 `localStorage.setItem('dmra_dev_onyen', 'someone')` in the browser console and
 reload (that person starts as a student; promote them from the Users page).
 
+## Slides and PDFs in lessons
+
+Admins can attach PDFs and PowerPoints to any lesson. Students see each one as
+a slide viewer under the lesson text, with next/previous buttons, a scrubber,
+arrow-key and swipe navigation, full screen, and a PDF download.
+
+To add one, open **Admin dashboard → Edit** on a module and use **Add PDF or
+PowerPoint** on the lesson (or drop files onto it). Accepted files are `.pdf`,
+`.pptx`, `.ppsx` and `.ppt`. Uploads save straight away. **Preview** shows
+exactly what students will see, the title can be edited in place, and the bin
+removes it. Draft modules' documents stay hidden from students.
+
+- **How it works.** Browsers can't draw PowerPoint files, so the server
+  converts them to PDF with LibreOffice when they are uploaded, and everything is
+  stored (in Postgres, in the `lesson_attachments` table) and shown as PDF. The
+  viewer uses [pdf.js](https://mozilla.github.io/pdf.js/), which is only
+  downloaded on lessons that have a document.
+- **Production.** The `Dockerfile` installs LibreOffice (several hundred MB added
+  to the image, and a conversion can use several hundred MB of memory while it
+  runs). Conversions run one at a time. If the pod's memory limit is small, raise
+  it or ask admins to upload PDFs.
+- **Local development.** PDFs work out of the box. PowerPoint uploads need
+  LibreOffice installed (put `soffice` on your `PATH`, or set `SOFFICE_PATH`),
+  and otherwise answer "PowerPoint conversion is not available on this server".
+- **Size limit.** 25 MB per file; change it with `MAX_UPLOAD_MB`. The proxy in
+  front of the app may impose a lower limit of its own.
+- **Existing databases.** The table is created automatically when the server
+  starts (`backend/db/attachments.sql`, which never touches existing data), so
+  no reset is needed.
+
 ## Practice quizzes (Google Forms or an external link)
 
 Each module's practice quiz is a Google Form embedded on the quiz page. The app

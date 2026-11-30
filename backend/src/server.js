@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import path from 'path';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
+import { fileURLToPath } from 'url';
 
 import { pool } from './db.js';
 import app, { distPath } from './app.js';
@@ -8,6 +9,11 @@ import { authMode, checkAuthConfig } from './auth.js';
 import { bootstrapSuperAdmins } from './bootstrap.js';
 
 const PORT = process.env.PORT || 4000;
+const dbDir = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  'db',
+);
 
 async function start() {
   // Refuse to start with broken auth settings (for example, no spoof key in
@@ -59,6 +65,18 @@ async function start() {
     console.warn(
       `Could not ensure modules.quiz_form_url exists (${err.message}). ` +
         'Module updates will fail until it is added; see the README.',
+    );
+  }
+
+  // Lesson documents (PDFs and slides). Like the column above, this lets a
+  // database created before the feature pick it up without being reset.
+  // The script only uses CREATE ... IF NOT EXISTS, so repeating it is safe.
+  try {
+    await pool.query(readFileSync(path.join(dbDir, 'attachments.sql'), 'utf8'));
+  } catch (err) {
+    console.warn(
+      `Could not ensure lesson_attachments exists (${err.message}). ` +
+        'Uploading documents will fail until it is added; see the README.',
     );
   }
 

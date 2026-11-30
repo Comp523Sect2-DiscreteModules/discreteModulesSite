@@ -7,6 +7,13 @@ import { roleLabel, useAuth } from '../../context/AuthContext.jsx';
 
 const ROLES = ['student', 'admin', 'super_admin'];
 
+const FILTERS = [
+  { value: 'all', label: 'Everyone' },
+  { value: 'student', label: 'Students' },
+  { value: 'admin', label: 'Admins' },
+  { value: 'super_admin', label: 'Super admins' },
+];
+
 const formatDate = (value) =>
   value
     ? new Date(value).toLocaleString([], {
@@ -24,6 +31,10 @@ export default function UserManagement() {
   const [users, setUsers] = useState(null);
   const [error, setError] = useState(null);
   const [change, setChange] = useState(null); // { user, patch, title, body, label }
+  const [roleFilter, setRoleFilter] = useState('all');
+  const visibleUsers = (users ?? []).filter(
+    (u) => roleFilter === 'all' || u.role === roleFilter,
+  );
 
   const [onyen, setOnyen] = useState('');
   const [role, setRole] = useState('student');
@@ -193,8 +204,35 @@ export default function UserManagement() {
         </div>
       )}
 
+      <div
+        role="group"
+        aria-label="Filter users by role"
+        className="mb-3 flex flex-wrap gap-2"
+      >
+        {FILTERS.map((f) => {
+          const selected = roleFilter === f.value;
+          const count = users
+            ? f.value === 'all'
+              ? users.length
+              : users.filter((u) => u.role === f.value).length
+            : null;
+          return (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setRoleFilter(f.value)}
+              className={`btn btn-sm ${selected ? 'btn-primary' : 'btn-secondary'}`}
+            >
+              {f.label}
+              {count !== null && ` (${count})`}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="card overflow-x-auto">
-        <table aria-label="Users" className="w-full min-w-[720px] text-left">
+        <table aria-label="Users" className="w-full min-w-[600px] text-left">
           <thead>
             <tr className="text-meta uppercase tracking-wide text-muted">
               <th scope="col" className="px-5 py-3 font-semibold">
@@ -202,9 +240,6 @@ export default function UserManagement() {
               </th>
               <th scope="col" className="px-5 py-3 font-semibold">
                 Role
-              </th>
-              <th scope="col" className="px-5 py-3 font-semibold">
-                Status
               </th>
               <th scope="col" className="px-5 py-3 font-semibold">
                 Last sign-in
@@ -219,7 +254,7 @@ export default function UserManagement() {
               !error &&
               [0, 1, 2].map((i) => (
                 <tr key={i} className="border-t border-line" aria-hidden="true">
-                  {[0, 1, 2, 3, 4].map((c) => (
+                  {[0, 1, 2, 3].map((c) => (
                     <td key={c} className="px-5 py-4">
                       <Skeleton className="h-4 w-24" />
                     </td>
@@ -227,7 +262,21 @@ export default function UserManagement() {
                 </tr>
               ))}
 
-            {users?.map((u) => {
+            {users && visibleUsers.length === 0 && (
+              <tr className="border-t border-line">
+                <td colSpan={4} className="px-5 py-6 text-center text-muted">
+                  No{' '}
+                  {roleFilter === 'all'
+                    ? 'users'
+                    : FILTERS.find(
+                        (f) => f.value === roleFilter,
+                      ).label.toLowerCase()}{' '}
+                  yet.
+                </td>
+              </tr>
+            )}
+
+            {visibleUsers.map((u) => {
               const isMe = u.onyen === me?.onyen;
               return (
                 <tr key={u.id} className="border-t border-line">
@@ -262,17 +311,6 @@ export default function UserManagement() {
                         </option>
                       ))}
                     </select>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <span
-                      className={`inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold ${
-                        u.active
-                          ? 'bg-success-soft text-success-ink'
-                          : 'bg-surface-3 text-muted'
-                      }`}
-                    >
-                      {u.active ? 'Active' : 'Deactivated'}
-                    </span>
                   </td>
                   <td className="whitespace-nowrap px-5 py-3.5 text-sm text-muted">
                     {formatDate(u.last_login_at)}

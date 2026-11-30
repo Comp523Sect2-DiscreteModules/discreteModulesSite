@@ -90,13 +90,16 @@ describe('GET /api/modules/:id', () => {
       .mockResolvedValueOnce({
         rows: [{ id: 3, title: 'Draft', published: false }],
       })
-      .mockResolvedValueOnce({ rows: [{ id: 7, title: 'Lesson' }] });
+      .mockResolvedValueOnce({ rows: [{ id: 7, title: 'Lesson' }] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const res = await request(app).get('/api/modules/3').set(ADMIN);
 
     expect(res.status).toBe(200);
     expect(res.body.title).toBe('Draft');
-    expect(res.body.lessons).toEqual([{ id: 7, title: 'Lesson' }]);
+    expect(res.body.lessons).toEqual([
+      { id: 7, title: 'Lesson', attachments: [] },
+    ]);
   });
 });
 
@@ -398,5 +401,51 @@ describe('unknown routes and server errors', () => {
     expect(consoleError).toHaveBeenCalled();
 
     consoleError.mockRestore();
+  });
+});
+
+describe('PUT /api/modules/:id slug', () => {
+  const put = (body) =>
+    request(app).put('/api/modules/3').set(ADMIN).send(body);
+
+  it('saves a valid slug (trimmed)', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 3, slug: 'set-theory' }] });
+
+    const res = await put({ slug: '  set-theory ' });
+
+    expect(res.status).toBe(200);
+    expect(pool.query.mock.calls[0][1][6]).toBe('set-theory');
+  });
+
+  it('leaves the slug alone when none is sent', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+
+    await put({ title: 'New title' });
+
+    expect(pool.query.mock.calls[0][1][6]).toBeNull();
+  });
+
+  it.each(['Set Theory', 'set--theory', '-set', 'set-', '', 'a_b', 'é'])(
+    'rejects the invalid slug %j without touching the database',
+    async (slug) => {
+      const res = await put({ slug });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/slug/i);
+      expect(pool.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers 409 when another module already has the slug', async () => {
+    pool.query.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate key'), { code: '23505' }),
+    );
+
+    const res = await put({ slug: 'taken' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({
+      error: 'Another module already uses that slug.',
+    });
   });
 });

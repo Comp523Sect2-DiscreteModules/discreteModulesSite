@@ -65,18 +65,48 @@ beforeEach(() => {
 });
 
 describe('UserManagement', () => {
-  it('lists everyone with role, status and last sign-in', async () => {
+  it('lists everyone with role and last sign-in, without a status column', async () => {
     const table = await renderPage();
 
     expect(await within(table).findByText('ada')).toBeInTheDocument();
     const ada = row(table, 'ada');
     expect(within(ada).getByLabelText('Role for ada')).toHaveValue('admin');
-    expect(within(ada).getByText('Active')).toBeInTheDocument();
     expect(within(ada).getByText('Never')).toBeInTheDocument();
     expect(within(ada).getByText(/Role set by kristtor/)).toBeInTheDocument();
     expect(
-      within(row(table, 'sam')).getByText('Deactivated'),
-    ).toBeInTheDocument();
+      within(table).queryByRole('columnheader', { name: 'Status' }),
+    ).not.toBeInTheDocument();
+    expect(within(table).queryByText('Deactivated')).not.toBeInTheDocument();
+  });
+
+  it('filters the list to just students, admins or super admins', async () => {
+    const user = userEvent.setup();
+    const table = await renderPage();
+    await within(table).findByText('ada');
+    const filters = screen.getByRole('group', { name: 'Filter users by role' });
+
+    await user.click(
+      within(filters).getByRole('button', { name: /^Students/ }),
+    );
+    expect(within(table).getByText('sam')).toBeInTheDocument();
+    expect(within(table).queryByText('ada')).not.toBeInTheDocument();
+    expect(within(table).queryByText('kristtor')).not.toBeInTheDocument();
+
+    await user.click(within(filters).getByRole('button', { name: /^Admins/ }));
+    expect(within(table).getByText('ada')).toBeInTheDocument();
+    expect(within(table).queryByText('sam')).not.toBeInTheDocument();
+
+    await user.click(
+      within(filters).getByRole('button', { name: /^Super admins/ }),
+    );
+    expect(within(table).getByText('kristtor')).toBeInTheDocument();
+    expect(within(table).queryByText('ada')).not.toBeInTheDocument();
+
+    await user.click(
+      within(filters).getByRole('button', { name: /^Everyone/ }),
+    );
+    expect(within(table).getByText('sam')).toBeInTheDocument();
+    expect(within(table).getByText('ada')).toBeInTheDocument();
   });
 
   it('shows a skeleton, then the list', async () => {
