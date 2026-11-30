@@ -50,6 +50,57 @@ npm --prefix backend ci && npm --prefix frontend ci && npm run build
 
 and the start command is `npm start`.
 
+## Sign-in and roles
+
+There is no login page. In production the app sits behind the UNC Shibboleth
+proxy (Carolina CloudApps), which sends everyone to UNC login first. The proxy
+then forwards each request with the person's Onyen in the `uid` header and a
+shared secret in `shib-spoof-check`. The backend (`backend/src/auth.js`):
+
+1. rejects any request whose `shib-spoof-check` doesn't match `SHIB_SPOOFKEY`
+   (so a forged `uid` is worthless),
+2. looks the Onyen up in the `users` table, creating a **student** account the
+   first time someone is seen, and
+3. reads their role from the database on every request, so a role change takes
+   effect on that person's next click.
+
+There is no session of our own; the Shibboleth session is the only one. The
+frontend learns who you are from `GET /api/auth/me`.
+
+| Role          | Can do                                                          |
+| ------------- | --------------------------------------------------------------- |
+| `student`     | Everyone by default: modules, lectures, quizzes.                |
+| `admin`       | Everything a student can, plus create/edit modules and lessons. |
+| `super_admin` | Everything an admin can, plus manage users (**Users** page).    |
+
+Only a super admin can change roles. They can add an Onyen with a role before
+that person has ever signed in, change roles, and deactivate or reactivate
+accounts. A super admin can't change their own account, and the app can never be
+left without an active super admin.
+
+### Production settings
+
+| Variable             | Purpose                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SHIB_SPOOFKEY`      | **Required.** The spoof key from the `shibboleth-token` secret. The server refuses to start without it.                                                                    |
+| `SUPER_ADMIN_ONYENS` | Comma-separated Onyen(s) that become super admin **when the app has none**. After that it is ignored, so demotions stick. Set it again (and restart) to recover a lockout. |
+
+`AUTH_MODE=dev` is refused when `NODE_ENV=production`. On OpenShift:
+
+```bash
+oc set env deployment/discrete-modules-site-git SUPER_ADMIN_ONYENS=youronyen
+oc exec deployment/discrete-modules-site-git -- node backend/src/setupDb.js   # first deploy only: creates the tables (erases data)
+```
+
+### Local development
+
+Locally there is no Shibboleth, so set `AUTH_MODE=dev` (the default in
+`backend/.env.example`). Everyone is signed in as `DEV_ONYEN`, and
+`SUPER_ADMIN_ONYENS=devuser` makes that account a super admin so you can try
+every page. To act as someone else, run
+`localStorage.setItem('dmra_dev_onyen', 'someone')` in the browser console and
+reload (that person starts as a student; promote them from the Users page).
+
 ## Practice quizzes (Google Forms or an external link)
 
 Each module's practice quiz is a Google Form embedded on the quiz page. The app
@@ -81,8 +132,14 @@ embedded). Google Form links are the only ones embedded in the page. The
 
 ### Upgrading an existing database
 
-Running `npm --prefix backend run db:setup` rebuilds the schema (and erases all
-data). To keep your existing data, run this instead. It adds the new column and
+The `users` table changed shape when Shibboleth sign-in was added (Onyen
+required, a `super_admin` role, `active`, and audit columns). The app refuses to
+start against the old shape. It was never populated, so to keep your modules and
+lessons, recreate just that table: `DROP TABLE IF EXISTS users;` then run the
+`CREATE TABLE users` statement from `backend/db/schema.sql`.
+
+Running `npm --prefix backend run db:setup` rebuilds the whole schema (and
+erases all data). To keep your existing data, run this instead. It adds the new column and
 removes the old native-quiz table, which deletes any quiz questions stored in
 it:
 
@@ -95,10 +152,10 @@ psql discrete_math_review -c "ALTER TABLE modules ADD COLUMN IF NOT EXISTS quiz_
 Automated tests use [Vitest](https://vitest.dev). See the team test plan for
 the full list of test cases and IDs (BU-, BR-, BI-, FU-).
 
-| Suite    | Location                          | What it covers                                                                                                              |
-| -------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Backend  | `backend/tests/`                  | Quiz-link validation, middleware, route behavior (mocked database), and API + real Postgres integration tests (supertest).  |
-| Frontend | `frontend/src/**/*.test.{js,jsx}` | API client, auth context, protected routes, login, lecture markdown renderer, and the student/admin pages (mocked `fetch`). |
+| Suite    | Location                          | What it covers                                                                                                                                     |
+| -------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Backend  | `backend/tests/`                  | Quiz-link validation, Shibboleth sign-in and roles, route behavior (mocked database), and API + real Postgres integration tests (supertest).       |
+| Frontend | `frontend/src/**/*.test.{js,jsx}` | API client, auth context, protected routes, navbar, landing by role, lecture markdown renderer, and the student/admin/user pages (mocked `fetch`). |
 
 ### One-time setup
 

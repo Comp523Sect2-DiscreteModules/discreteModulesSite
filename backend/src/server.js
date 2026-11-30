@@ -4,14 +4,31 @@ import { existsSync } from 'fs';
 
 import { pool } from './db.js';
 import app, { distPath } from './app.js';
+import { authMode, checkAuthConfig } from './auth.js';
+import { bootstrapSuperAdmins } from './bootstrap.js';
 
 const PORT = process.env.PORT || 4000;
 
 async function start() {
+  // Refuse to start with broken auth settings (for example, no spoof key in
+  // production) rather than serving requests that can't be trusted.
+  const authProblem = checkAuthConfig();
+  if (authProblem) {
+    console.error(`\n--- Auth configuration error ---\n${authProblem}\n`);
+    process.exit(1);
+  }
+  if (authMode() === 'dev') {
+    console.warn(
+      'AUTH_MODE=dev: Shibboleth is bypassed and everyone is signed in as ' +
+        `"${process.env.DEV_ONYEN ?? 'devuser'}". Never use this in production.`,
+    );
+  }
+
   // Fail loudly and clearly if Postgres isn't reachable or the schema
   // hasn't been applied, instead of letting the first request surface it.
   try {
     await pool.query('SELECT 1 FROM modules LIMIT 1');
+    await pool.query('SELECT onyen, role, active FROM users LIMIT 1');
   } catch (err) {
     console.error('\n--- Database check failed on startup ---');
     console.error(err.message);
@@ -20,6 +37,15 @@ async function start() {
         'Have you run `npm run db:setup` to apply schema.sql and seed.sql?\n',
     );
     process.exit(1);
+  }
+
+  // Make sure someone can manage roles: see bootstrap.js for the rules.
+  const promoted = await bootstrapSuperAdmins(
+    pool,
+    process.env.SUPER_ADMIN_ONYENS,
+  );
+  if (promoted.length > 0) {
+    console.log(`Created super admin(s) from SUPER_ADMIN_ONYENS: ${promoted}`);
   }
 
   // Databases created before quizzes moved to Google Forms lack this column,

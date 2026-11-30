@@ -6,6 +6,7 @@ import path from 'path';
 
 import { pool } from '../src/db.js';
 import app from '../src/app.js';
+import { bootstrapSuperAdmins } from '../src/bootstrap.js';
 
 // These tests run against a REAL Postgres database. schema.sql drops and
 // recreates every table, so refuse to run unless we are pointed at a database
@@ -26,13 +27,28 @@ const dbDir = path.join(
 const schema = readFileSync(path.join(dbDir, 'schema.sql'), 'utf8');
 const seed = readFileSync(path.join(dbDir, 'seed.sql'), 'utf8');
 
-const ADMIN = { 'x-user-role': 'admin' };
+// Requests look exactly like the ones the Shibboleth proxy forwards: the
+// Onyen in `uid` plus the shared spoof key. (vitest.config.js sets the key.)
+const as = (onyen) => ({
+  uid: onyen,
+  'shib-spoof-check': process.env.SHIB_SPOOFKEY,
+});
+const STUDENT = as('studentuser');
+const ADMIN = as('adminuser');
+const SUPER = as('superuser');
 const FORM = 'https://docs.google.com/forms/d/e/1FAIpQLSabc123/viewform';
 
 async function resetDatabase() {
   await pool.query(schema);
   await pool.query(seed);
+  await pool.query(
+    `INSERT INTO users (onyen, role) VALUES
+       ('studentuser', 'student'), ('adminuser', 'admin'), ('superuser', 'super_admin')`,
+  );
 }
+
+const userRow = async (onyen) =>
+  (await pool.query('SELECT * FROM users WHERE onyen = $1', [onyen])).rows[0];
 
 beforeAll(resetDatabase);
 beforeEach(resetDatabase);
@@ -41,7 +57,7 @@ afterAll(() => pool.end());
 describe('seed data through the API', () => {
   // BI-01
   it('shows a student only the published modules, in order', async () => {
-    const res = await request(app).get('/api/modules');
+    const res = await request(app).get('/api/modules').set(STUDENT);
 
     expect(res.status).toBe(200);
     expect(res.body.map((m) => m.title)).toEqual([
@@ -63,6 +79,17 @@ describe('seed data through the API', () => {
     expect(res.body).toHaveLength(3);
     expect(res.body.filter((m) => !m.published)).toHaveLength(1);
   });
+
+  it('shows a super admin the draft too', async () => {
+    await request(app)
+      .post('/api/modules')
+      .set(ADMIN)
+      .send({ slug: 'draft-module', title: 'Draft Module' });
+
+    const res = await request(app).get('/api/modules').set(SUPER);
+
+    expect(res.body).toHaveLength(3);
+  });
 });
 
 describe('creating a module', () => {
@@ -79,7 +106,7 @@ describe('creating a module', () => {
     expect(res.body.published).toBe(false);
 
     // ...and a student still cannot see it.
-    const student = await request(app).get('/api/modules');
+    const student = await request(app).get('/api/modules').set(STUDENT);
     expect(student.body.map((m) => m.slug)).not.toContain('graph-theory');
   });
 });
@@ -87,7 +114,7 @@ describe('creating a module', () => {
 describe('updating a module', () => {
   // BI-03
   it('changes only the fields that were sent and bumps updated_at', async () => {
-    const before = (await request(app).get('/api/modules/1')).body;
+    const before = (await request(app).get('/api/modules/1').set(STUDENT)).body;
 
     const res = await request(app)
       .put('/api/modules/1')
@@ -122,7 +149,315 @@ describe('updating a module', () => {
     expect(cleared.status).toBe(200);
     expect(cleared.body.quiz_form_url).toBeNull();
 
-    const reread = await request(app).get('/api/modules/1');
+    const reread = await request(app).get('/api/modules/1').set(STUDENT);
     expect(reread.body.quiz_form_url).toBeNull();
+  });
+});
+
+describe('signing in', () => {
+  it('creates a student account the first time an Onyen is seen, once', async () => {
+    const first = await request(app).get('/api/auth/me').set(as('newcomer'));
+    const second = await request(app).get('/api/auth/me').set(as('NEWCOMER'));
+
+    expect(first.body).toEqual({ onyen: 'newcomer', role: 'student' });
+    expect(second.body).toEqual({ onyen: 'newcomer', role: 'student' });
+    const { rows } = await pool.query(
+      "SELECT * FROM users WHERE onyen = 'newcomer'",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].last_login_at).not.toBeNull();
+  });
+
+  it('reports each existing account with its stored role', async () => {
+    for (const [headers, role] of [
+      [STUDENT, 'student'],
+      [ADMIN, 'admin'],
+      [SUPER, 'super_admin'],
+    ]) {
+      const res = await request(app).get('/api/auth/me').set(headers);
+      expect(res.body.role).toBe(role);
+    }
+  });
+
+  it('rejects a request that did not come through Shibboleth', async () => {
+    const res = await request(app)
+      .get('/api/auth/me')
+      .set({ uid: 'superuser' });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('ignores the old x-user-role header completely', async () => {
+    const res = await request(app)
+      .post('/api/modules')
+      .set({ ...STUDENT, 'x-user-role': 'admin' })
+      .send({ slug: 'sneaky', title: 'Sneaky' });
+
+    expect(res.status).toBe(403);
+  });
+
+  it('keeps students out of admin and user-management routes', async () => {
+    const create = await request(app)
+      .post('/api/modules')
+      .set(STUDENT)
+      .send({ slug: 'x', title: 'X' });
+    const users = await request(app).get('/api/users').set(STUDENT);
+
+    expect(create.status).toBe(403);
+    expect(users.status).toBe(403);
+  });
+
+  it('keeps admins out of user management', async () => {
+    const list = await request(app).get('/api/users').set(ADMIN);
+    const promote = await request(app)
+      .post('/api/users')
+      .set(ADMIN)
+      .send({ onyen: 'friend', role: 'super_admin' });
+
+    expect(list.status).toBe(403);
+    expect(promote.status).toBe(403);
+    expect(await userRow('friend')).toBeUndefined();
+  });
+});
+
+describe('managing users (super admin)', () => {
+  it('lists super admins first, then admins, then students', async () => {
+    const res = await request(app).get('/api/users').set(SUPER);
+
+    expect(res.status).toBe(200);
+    expect(res.body.map((u) => u.onyen)).toEqual([
+      'superuser',
+      'adminuser',
+      'studentuser',
+    ]);
+  });
+
+  it('adds an admin before they have ever signed in, and they arrive as admin', async () => {
+    const added = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'FutureAdmin', role: 'admin' });
+
+    expect(added.status).toBe(201);
+    expect(added.body).toMatchObject({ onyen: 'futureadmin', role: 'admin' });
+
+    const arrives = await request(app)
+      .get('/api/auth/me')
+      .set(as('futureadmin'));
+    expect(arrives.body.role).toBe('admin');
+    const { rows } = await pool.query(
+      "SELECT 1 FROM users WHERE onyen = 'futureadmin'",
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('returns 409 for an Onyen that already has an account', async () => {
+    const res = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'studentuser', role: 'admin' });
+
+    expect(res.status).toBe(409);
+    expect((await userRow('studentuser')).role).toBe('student');
+  });
+
+  it("changes a role, which applies on that person's very next request", async () => {
+    const id = (await userRow('studentuser')).id;
+
+    const denied = await request(app)
+      .post('/api/modules')
+      .set(STUDENT)
+      .send({ slug: 'one', title: 'One' });
+    expect(denied.status).toBe(403);
+
+    const promote = await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ role: 'admin' });
+    expect(promote.status).toBe(200);
+    expect(promote.body.role).toBe('admin');
+
+    const allowed = await request(app)
+      .post('/api/modules')
+      .set(STUDENT)
+      .send({ slug: 'one', title: 'One' });
+    expect(allowed.status).toBe(201);
+
+    await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ role: 'student' });
+    const deniedAgain = await request(app)
+      .post('/api/modules')
+      .set(STUDENT)
+      .send({ slug: 'two', title: 'Two' });
+    expect(deniedAgain.status).toBe(403);
+  });
+
+  it('records who changed a role and when', async () => {
+    const id = (await userRow('studentuser')).id;
+    await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ role: 'admin' });
+
+    const list = (await request(app).get('/api/users').set(SUPER)).body;
+    const changed = list.find((u) => u.onyen === 'studentuser');
+
+    expect(changed.role_changed_by).toBe('superuser');
+    expect(changed.role_changed_at).not.toBeNull();
+  });
+
+  it('does not touch the audit columns when only active changes', async () => {
+    const id = (await userRow('studentuser')).id;
+    await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ active: false });
+
+    const row = await userRow('studentuser');
+
+    expect(row.role_changed_at).toBeNull();
+    expect(row.role_changed_by).toBeNull();
+  });
+
+  it('deactivating blocks sign-in immediately; reactivating restores it', async () => {
+    const id = (await userRow('studentuser')).id;
+
+    await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ active: false });
+    const blocked = await request(app).get('/api/modules').set(STUDENT);
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error).toMatch(/deactivated/);
+
+    await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ active: true });
+    const back = await request(app).get('/api/modules').set(STUDENT);
+    expect(back.status).toBe(200);
+  });
+
+  it('will not let a super admin change their own account', async () => {
+    const id = (await userRow('superuser')).id;
+
+    const demote = await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ role: 'student' });
+    const deactivate = await request(app)
+      .patch(`/api/users/${id}`)
+      .set(SUPER)
+      .send({ active: false });
+
+    expect(demote.status).toBe(400);
+    expect(deactivate.status).toBe(400);
+    expect(await userRow('superuser')).toMatchObject({
+      role: 'super_admin',
+      active: true,
+    });
+  });
+
+  it('returns 404 for a user that does not exist', async () => {
+    const res = await request(app)
+      .patch('/api/users/99999')
+      .set(SUPER)
+      .send({ role: 'admin' });
+
+    expect(res.status).toBe(404);
+  });
+
+  it('can demote another super admin while one remains', async () => {
+    const other = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'secondsuper', role: 'super_admin' });
+
+    const res = await request(app)
+      .patch(`/api/users/${other.body.id}`)
+      .set(SUPER)
+      .send({ role: 'admin' });
+
+    expect(res.status).toBe(200);
+  });
+
+  it('two super admins demoting each other at once never leaves zero', async () => {
+    const other = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'secondsuper', role: 'super_admin' });
+    const superId = (await userRow('superuser')).id;
+
+    // Each request may succeed, fail the guard, or lose a deadlock; whichever
+    // happens, the app must still have an active super admin afterwards.
+    await Promise.all([
+      request(app)
+        .patch(`/api/users/${other.body.id}`)
+        .set(SUPER)
+        .send({ role: 'student' }),
+      request(app)
+        .patch(`/api/users/${superId}`)
+        .set(as('secondsuper'))
+        .send({ role: 'student' }),
+    ]);
+
+    const { rows } = await pool.query(
+      "SELECT count(*)::int AS n FROM users WHERE role = 'super_admin' AND active",
+    );
+    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('the users table itself', () => {
+  it.each([
+    ['an uppercase Onyen', 'UPPER', 'student'],
+    ['an Onyen with punctuation', 'a.b', 'student'],
+    ['a role that does not exist', 'someone', 'root'],
+  ])('rejects %s', async (_name, onyen, role) => {
+    await expect(
+      pool.query('INSERT INTO users (onyen, role) VALUES ($1, $2)', [
+        onyen,
+        role,
+      ]),
+    ).rejects.toThrow();
+  });
+});
+
+describe('bootstrapping the first super admin', () => {
+  it('does nothing while a super admin already exists', async () => {
+    const promoted = await bootstrapSuperAdmins(pool, 'studentuser');
+
+    expect(promoted).toEqual([]);
+    expect((await userRow('studentuser')).role).toBe('student');
+  });
+
+  it('promotes the listed Onyens (new or existing) when there is none', async () => {
+    await pool.query(
+      "UPDATE users SET role = 'student' WHERE role = 'super_admin'",
+    );
+
+    const promoted = await bootstrapSuperAdmins(pool, 'studentuser, brandnew');
+
+    expect(promoted).toEqual(['studentuser', 'brandnew']);
+    expect((await userRow('studentuser')).role).toBe('super_admin');
+    expect((await userRow('brandnew')).role).toBe('super_admin');
+  });
+
+  it('reactivates a deactivated account it promotes', async () => {
+    await pool.query(
+      "UPDATE users SET role = 'student' WHERE role = 'super_admin'",
+    );
+    await pool.query(
+      "UPDATE users SET active = false WHERE onyen = 'studentuser'",
+    );
+
+    await bootstrapSuperAdmins(pool, 'studentuser');
+
+    expect(await userRow('studentuser')).toMatchObject({
+      role: 'super_admin',
+      active: true,
+    });
   });
 });

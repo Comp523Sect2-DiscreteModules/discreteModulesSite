@@ -1,8 +1,8 @@
 -- Base-layer schema for the Discrete Math Review App.
 -- Kept intentionally simple: this models "definite" requirements only
--- (modules, lessons, and a bare-bones users table standing in for future
--- Onyen/SSO accounts). Practice quizzes live in Google Forms; a module just
--- stores the link to its form.
+-- (modules, lessons, and the users table that maps Onyens to roles).
+-- Practice quizzes live in Google Forms; a module just stores the link to its
+-- form.
 
 -- Legacy: the app used to keep native quiz questions in this table. It is no
 -- longer created, but it is still dropped here so re-running this script on a
@@ -12,12 +12,23 @@ DROP TABLE IF EXISTS lessons;
 DROP TABLE IF EXISTS modules;
 DROP TABLE IF EXISTS users;
 
+-- One row per person who can use the app, identified by their UNC Onyen (the
+-- `uid` the Shibboleth proxy forwards). Rows are created on first sign-in as
+-- 'student'; only a super admin can change a role. Accounts are deactivated
+-- (active = false), never deleted, so the audit columns keep pointing at
+-- someone.
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
-  onyen TEXT UNIQUE,                 -- placeholder for future Onyen SSO identity
-  display_name TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'student' CHECK (role IN ('student', 'admin')),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  onyen TEXT NOT NULL UNIQUE
+    CHECK (onyen = lower(onyen) AND onyen ~ '^[a-z0-9]{1,32}$'),
+  role TEXT NOT NULL DEFAULT 'student'
+    CHECK (role IN ('student', 'admin', 'super_admin')),
+  active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_login_at TIMESTAMPTZ,
+  -- Who last changed this person's role, and when.
+  role_changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  role_changed_at TIMESTAMPTZ
 );
 
 CREATE TABLE modules (

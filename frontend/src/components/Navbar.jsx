@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext.jsx';
+import { Link, useLocation } from 'react-router-dom';
+import {
+  isAdmin,
+  isSuperAdmin,
+  roleLabel,
+  useAuth,
+} from '../context/AuthContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
 import { CloseIcon, MenuIcon } from './Icons.jsx';
 
@@ -17,31 +22,29 @@ export function BrandMark({ className = 'h-[30px] w-[30px] text-[17px]' }) {
 
 export default function Navbar() {
   const { user, signOut } = useAuth();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => setMenuOpen(false), [pathname]);
 
-  function handleSignOut() {
-    signOut();
-    navigate('/login');
-  }
+  const admin = isAdmin(user);
+  const role = roleLabel(user?.role);
+  const initials = (user?.onyen ?? '').slice(0, 2).toUpperCase();
 
-  const isAdmin = user?.role === 'admin';
-  const roleLabel = isAdmin ? 'Administrator' : 'Student';
-  const initials = (user?.name ?? '')
-    .split(/\s+/)
-    .map((s) => s[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  // Admins get tabs to move between the student view and the dashboard.
-  const tabs = isAdmin
+  // Admins get tabs to move between the student view and the dashboard;
+  // super admins also get the page that manages who is an admin.
+  const onUsers = pathname.startsWith('/admin/users');
+  const tabs = admin
     ? [
         { to: '/', label: 'Modules', active: !pathname.startsWith('/admin') },
-        { to: '/admin', label: 'Admin', active: pathname.startsWith('/admin') },
+        {
+          to: '/admin',
+          label: 'Admin',
+          active: pathname.startsWith('/admin') && !onUsers,
+        },
+        ...(isSuperAdmin(user)
+          ? [{ to: '/admin/users', label: 'Users', active: onUsers }]
+          : []),
       ]
     : [];
 
@@ -91,15 +94,15 @@ export default function Navbar() {
                 </span>
                 <span className="flex flex-col leading-[15px]">
                   <span className="whitespace-nowrap text-sm font-semibold">
-                    {user.name}
+                    {user.onyen}
                   </span>
-                  <span className="text-xs text-muted">{roleLabel}</span>
+                  <span className="text-xs text-muted">{role}</span>
                 </span>
               </div>
 
               <button
                 type="button"
-                onClick={handleSignOut}
+                onClick={signOut}
                 className="btn btn-sm btn-ghost hidden sm:inline-flex"
               >
                 Sign out
@@ -137,8 +140,8 @@ export default function Navbar() {
               {initials}
             </span>
             <span className="flex flex-col leading-5">
-              <span className="font-semibold">{user.name}</span>
-              <span className="text-sm text-muted">{roleLabel}</span>
+              <span className="font-semibold">{user.onyen}</span>
+              <span className="text-sm text-muted">{role}</span>
             </span>
           </div>
           {tabs.length > 0 && (
@@ -161,7 +164,7 @@ export default function Navbar() {
           )}
           <button
             type="button"
-            onClick={handleSignOut}
+            onClick={signOut}
             className="btn btn-secondary w-full"
           >
             Sign out

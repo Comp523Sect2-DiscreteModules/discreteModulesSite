@@ -1,7 +1,7 @@
 // Student progress, saved in this browser's localStorage.
 //
 // The API doesn't track progress yet, so it lives on the device, keyed by the
-// signed-in name so two people sharing a browser keep separate progress. When
+// signed-in Onyen so two people sharing a browser keep separate progress. When
 // a real /api/progress endpoint exists, only the load/save helpers below need
 // to change; the rest of the app just calls the exported functions.
 //
@@ -18,13 +18,16 @@ export const STATUS = {
   COMPLETED: 'completed',
 };
 
+// Whose progress we are reading and writing: set to the signed-in Onyen by
+// AuthProvider as soon as the server says who it is, before any page renders.
+let owner = 'anonymous';
+
+export function setProgressUser(onyen) {
+  owner = onyen || 'anonymous';
+}
+
 function storageKey() {
-  try {
-    const user = JSON.parse(localStorage.getItem('dmra_mock_user'));
-    return `dmra_progress_v2:${user?.name ?? 'anonymous'}`;
-  } catch {
-    return 'dmra_progress_v2:anonymous';
-  }
+  return `dmra_progress_v2:${owner}`;
 }
 
 function load() {

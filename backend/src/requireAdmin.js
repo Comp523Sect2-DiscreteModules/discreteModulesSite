@@ -1,6 +1,4 @@
-export function requireAdmin(req, res, next) {
-  if (req.userRole !== 'admin') {
-    return res.status(403).json({ error: 'Admin access required.' });
-  }
-  next();
-}
+import { requireRole } from './roles.js';
+
+// Admins and super admins pass; students get a 403.
+export const requireAdmin = requireRole('admin');
