@@ -51,6 +51,12 @@ describe('seed data through the API', () => {
   });
 
   it('shows an admin every module including the draft', async () => {
+    // The seed data has no draft, so create one first.
+    await request(app)
+      .post('/api/modules')
+      .set(ADMIN)
+      .send({ slug: 'draft-module', title: 'Draft Module' });
+
     const res = await request(app).get('/api/modules').set(ADMIN);
 
     expect(res.status).toBe(200);
@@ -68,7 +74,8 @@ describe('creating a module', () => {
       .send({ slug: 'graph-theory', title: 'Graph Theory' });
 
     expect(res.status).toBe(201);
-    expect(res.body.order_index).toBe(4);
+    // The seed has two modules (order_index 1 and 2), so the next one is 3.
+    expect(res.body.order_index).toBe(3);
     expect(res.body.published).toBe(false);
 
     // ...and a student still cannot see it.
