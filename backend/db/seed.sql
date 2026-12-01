@@ -43,6 +43,6 @@ Their negations swap the quantifier and negate the predicate:
 $$\neg\big(\forall x \in D,\, P(x)\big) \equiv \exists x \in D,\, \neg P(x)$$
 
 _This lesson is seed content for the base layer build — replace with Prof. Lytle's materials._$lesson$,
-  'https://www.youtube.com/embed/REPLACE_WITH_VIDEO_ID',
+  NULL, -- no video; admins add one from the lesson editor
   1
 );

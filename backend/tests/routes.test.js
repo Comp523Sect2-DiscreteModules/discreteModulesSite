@@ -222,6 +222,69 @@ describe('/api/lessons', () => {
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: 'Lesson not found.' });
   });
+
+  it('PUT saves a pasted YouTube link as the canonical embed URL', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+
+    const res = await request(app)
+      .put('/api/lessons/3')
+      .set(ADMIN)
+      .send({ video_url: 'https://youtu.be/dQw4w9WgXcQ' });
+
+    expect(res.status).toBe(200);
+    // [title, content_md, updatesVideo, videoUrl, id]
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      undefined,
+      undefined,
+      true,
+      'https://www.youtube.com/embed/dQw4w9WgXcQ',
+      '3',
+    ]);
+  });
+
+  it('PUT removes the video when video_url is empty', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+
+    await request(app).put('/api/lessons/3').set(ADMIN).send({ video_url: '' });
+
+    const params = pool.query.mock.calls[0][1];
+    expect(params[2]).toBe(true);
+    expect(params[3]).toBeNull();
+  });
+
+  it('PUT leaves the video alone when video_url is not sent', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 3 }] });
+
+    await request(app)
+      .put('/api/lessons/3')
+      .set(ADMIN)
+      .send({ content_md: '' });
+
+    const params = pool.query.mock.calls[0][1];
+    expect(params[1]).toBe('');
+    expect(params[2]).toBe(false);
+  });
+
+  it('PUT rejects a video link that is not YouTube', async () => {
+    const res = await request(app)
+      .put('/api/lessons/3')
+      .set(ADMIN)
+      .send({ video_url: 'https://example.com/video' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/Only YouTube/);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('POST rejects a video link that is not YouTube', async () => {
+    const res = await request(app)
+      .post('/api/lessons')
+      .set(ADMIN)
+      .send({ module_id: 1, title: 'L', video_url: 'javascript:alert(1)' });
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
 });
 
 describe('super admin privileges on module routes', () => {

@@ -117,6 +117,14 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
         />
       </div>
 
+      <p className="text-meta text-muted">
+        <strong className="font-semibold text-ink-2">
+          PDFs are preferred.
+        </strong>{' '}
+        PowerPoints work too, but they are usually much larger and are converted
+        to PDF on upload, which is slower and more likely to fail.
+      </p>
+
       {attachments.length === 0 && !busy && (
         <p
           className={`rounded-lg border-[1.5px] border-dashed px-4 py-5 text-center text-sm transition-colors ${

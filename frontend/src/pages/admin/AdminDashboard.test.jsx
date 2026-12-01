@@ -127,3 +127,21 @@ describe('AdminDashboard', () => {
     expect(alert).toHaveTextContent('Request failed: 500');
   });
 });
+
+describe('AdminDashboard writing guide', () => {
+  it('lists the Markdown basics and says PDFs are preferred', async () => {
+    renderDashboard();
+    await table();
+
+    const guide = screen.getByText('Lesson writing guide').closest('details');
+    expect(
+      within(guide).getByRole('heading', { name: 'Markdown basics' }),
+    ).toBeInTheDocument();
+    expect(within(guide).getByText('## Heading')).toBeInTheDocument();
+    expect(within(guide).getByText('**bold text**')).toBeInTheDocument();
+    expect(
+      within(guide).getByRole('heading', { name: 'Videos' }),
+    ).toBeInTheDocument();
+    expect(within(guide).getByText('PDFs are preferred.')).toBeInTheDocument();
+  });
+});

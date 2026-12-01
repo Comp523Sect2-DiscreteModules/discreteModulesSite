@@ -6,6 +6,8 @@
 // undo (Ctrl+Z) keeps working, and React's onChange fires as if the person had
 // typed the result. A plain value assignment is the fallback.
 
+import { TrashIcon } from './Icons.jsx';
+
 const ACTIONS = {
   bold: { kind: 'wrap', before: '**', after: '**', placeholder: 'bold text' },
   italic: { kind: 'wrap', before: '_', after: '_', placeholder: 'italic text' },
@@ -214,10 +216,20 @@ const BUTTONS = [
 ];
 
 /**
- * @param {{ getTarget: () => HTMLTextAreaElement | null }} props
- *   getTarget returns the textarea a button should edit.
+ * @param {{
+ *   getTarget: () => HTMLTextAreaElement | null,
+ *   onClear?: () => void,
+ *   canClear?: boolean,
+ * }} props
+ *   getTarget returns the textarea a button should edit. When onClear is given,
+ *   a "Clear all" button asks the parent to empty the text (the parent is
+ *   responsible for confirming first).
  */
-export default function MarkdownToolbar({ getTarget }) {
+export default function MarkdownToolbar({
+  getTarget,
+  onClear,
+  canClear = true,
+}) {
   return (
     <div
       role="toolbar"
@@ -251,9 +263,19 @@ export default function MarkdownToolbar({ getTarget }) {
           ))}
         </div>
       ))}
-      <span className="ml-auto hidden text-meta text-muted md:inline">
+      <span className="ml-auto hidden text-meta text-muted xl:inline">
         Select text first, or click to insert a placeholder.
       </span>
+      {onClear && (
+        <button
+          type="button"
+          disabled={!canClear}
+          onClick={onClear}
+          className="btn btn-sm btn-danger-ghost ml-auto h-8 xl:ml-2"
+        >
+          <TrashIcon className="h-3.5 w-3.5" /> Clear all
+        </button>
+      )}
     </div>
   );
 }

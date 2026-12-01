@@ -15,6 +15,7 @@ import {
 } from '../../components/Icons.jsx';
 import QuizLink from '../../components/QuizLink.jsx';
 import LessonDocumentsEditor from './LessonDocumentsEditor.jsx';
+import LessonVideoEditor from './LessonVideoEditor.jsx';
 import { ErrorState, PublishBadge, Skeleton } from '../../components/ui.jsx';
 import { isEmbeddedForm } from '../../quiz.js';
 
@@ -62,11 +63,11 @@ export default function ModuleEditor() {
   }
 
   async function addLesson() {
+    // Starts blank; the Markdown guide on the admin dashboard covers the syntax.
     await api.createLesson({
       module_id: Number(moduleId),
       title: 'New lesson',
-      content_md:
-        'Write lesson content here using Markdown. Use `$...$` for inline LaTeX\nand `$$...$$` for display LaTeX, e.g. $$\\int_0^1 x\\,dx = \\tfrac{1}{2}$$.',
+      content_md: '',
     });
     refresh();
   }
@@ -265,6 +266,7 @@ export default function ModuleEditor() {
 // can be open for editing at the same time.
 function LessonCard({ lesson, index, onSaved, onDeleted }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   // Which lines of the draft are being edited inside the preview, if any.
@@ -377,6 +379,27 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
         </ConfirmDialog>
       )}
 
+      {confirmingClear && (
+        <ConfirmDialog
+          title="Delete all Markdown text?"
+          confirmLabel="Delete all text"
+          onConfirm={() => {
+            setDraft('');
+            setRange(null);
+            // The dialog closes right after this; put the cursor back in the box.
+            setTimeout(() => writeRef.current?.focus(), 0);
+          }}
+          onClose={() => setConfirmingClear(false)}
+        >
+          <p>
+            This empties the whole text box for “{lesson.title}”. Nothing is
+            saved until you click Save lesson, so Cancel will bring the old text
+            back.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      <LessonVideoEditor lesson={lesson} onChanged={onSaved} />
       <LessonDocumentsEditor lesson={lesson} onChanged={onSaved} />
 
       {editing ? (
@@ -385,7 +408,11 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
           onKeyDown={handleFormatShortcut}
           className="border-t border-line"
         >
-          <MarkdownToolbar getTarget={formatTarget} />
+          <MarkdownToolbar
+            getTarget={formatTarget}
+            onClear={() => setConfirmingClear(true)}
+            canClear={draft !== ''}
+          />
           <div className="grid lg:grid-cols-2">
             <div className="flex flex-col border-line lg:border-r">
               <label
@@ -403,6 +430,7 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
                   setRange(null);
                 }}
                 spellCheck={false}
+                placeholder="Start writing. The Markdown guide on the Admin dashboard lists the formatting you can use."
                 className="h-[70vh] min-h-[480px] resize-y border-0 bg-surface px-[18px] pb-[18px] pt-2.5 font-mono text-[13.5px] leading-[1.7] text-ink focus:outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-primary))] focus-visible:outline-none"
               />
             </div>

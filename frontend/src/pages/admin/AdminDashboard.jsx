@@ -16,6 +16,7 @@ import {
   PublishBadge,
   Skeleton,
 } from '../../components/ui.jsx';
+import AuthoringGuide from './AuthoringGuide.jsx';
 
 const FILTERS = [
   { id: 'all', label: 'All' },
@@ -406,6 +407,8 @@ export default function AdminDashboard() {
           </li>
         )}
       </ul>
+
+      <AuthoringGuide />
 
       {deleteTarget && (
         <ConfirmDialog

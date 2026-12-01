@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireAdmin } from '../requireAdmin.js';
 import { asyncHandler } from '../asyncHandler.js';
+import { normalizeVideoUrl } from '../videoUrl.js';
 
 const router = Router();
 
@@ -10,7 +11,7 @@ router.post(
   '/',
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const { module_id, title, content_md = '', video_url = null } = req.body;
+    const { module_id, title, content_md = '' } = req.body;
 
     if (!module_id || !title) {
       return res
@@ -18,35 +19,51 @@ router.post(
         .json({ error: 'module_id and title are required.' });
     }
 
+    const video = normalizeVideoUrl(req.body.video_url);
+    if (video.error) return res.status(400).json({ error: video.error });
+
     const { rows } = await pool.query(
       `INSERT INTO lessons (module_id, title, content_md, video_url, order_index)
      VALUES ($1, $2, $3, $4,
        (SELECT COALESCE(MAX(order_index), 0) + 1 FROM lessons WHERE module_id = $1))
      RETURNING *`,
-      [module_id, title, content_md, video_url],
+      [module_id, title, content_md, video.value],
     );
 
     res.status(201).json(rows[0]);
   }),
 );
 
-// PUT /api/lessons/:id  (admin only) -> edit a lesson's content
+// PUT /api/lessons/:id  (admin only) -> edit a lesson's content and video
+//
+// title and content_md use COALESCE, so omitting one leaves it unchanged (an
+// empty content_md is a real value and clears the text). video_url must be
+// removable, so it is only touched when the key is present in the request body
+// (an empty string or null removes the video).
 router.put(
   '/:id',
   requireAdmin,
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { title, content_md, video_url } = req.body;
+    const { title, content_md } = req.body;
+
+    const updatesVideo = 'video_url' in req.body;
+    let videoUrl = null;
+    if (updatesVideo) {
+      const result = normalizeVideoUrl(req.body.video_url);
+      if (result.error) return res.status(400).json({ error: result.error });
+      videoUrl = result.value;
+    }
 
     const { rows } = await pool.query(
       `UPDATE lessons
      SET title = COALESCE($1, title),
          content_md = COALESCE($2, content_md),
-         video_url = COALESCE($3, video_url),
+         video_url = CASE WHEN $3::boolean THEN $4::text ELSE video_url END,
          updated_at = now()
-     WHERE id = $4
+     WHERE id = $5
      RETURNING *`,
-      [title, content_md, video_url, id],
+      [title, content_md, updatesVideo, videoUrl, id],
     );
 
     if (!rows[0]) {

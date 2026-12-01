@@ -101,7 +101,29 @@ every page. To act as someone else, run
 `localStorage.setItem('dmra_dev_onyen', 'someone')` in the browser console and
 reload (that person starts as a student; promote them from the Users page).
 
+## Writing lessons
+
+New lessons start blank. The **Lesson writing guide** at the bottom of the Admin
+dashboard lists the Markdown the lesson renderer understands (headings, bold,
+italic, bullet lists and LaTeX math). In the lesson editor, **Clear all** in the
+formatting toolbar empties the text box after a confirmation; nothing is saved
+until **Save lesson**, so **Cancel** restores the old text.
+
+### Videos
+
+Each lesson can show one YouTube video above its text. Paste a YouTube link (or
+the embed code from Share → Embed) into the **Video** box on the lesson and
+click **Save video**; **Replace video** swaps it and **Remove video** takes it
+off. The server accepts only YouTube links and rewrites them to
+`https://www.youtube.com/embed/<id>`, because the value is used as an iframe
+`src`. Databases seeded before this change still hold the placeholder
+`REPLACE_WITH_VIDEO_ID` video on the sample lesson; remove it with **Remove
+video**.
+
 ## Slides and PDFs in lessons
+
+**Prefer PDFs.** PowerPoints are supported, but they are usually much larger and
+are converted on upload, which is slower and more likely to fail.
 
 Admins can attach PDFs and PowerPoints to any lesson. Students see each one as
 a slide viewer under the lesson text, with next/previous buttons, a scrubber,
