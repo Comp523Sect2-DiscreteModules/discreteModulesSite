@@ -3,9 +3,11 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import {
   getModuleProgress,
+  getScrollPosition,
   markCompleted,
   markStarted,
   recordReading,
+  saveScrollPosition,
 } from '../../progress.js';
 import MathContent, { extractHeadings } from '../../components/MathContent.jsx';
 import { ArrowLeftIcon } from '../../components/Icons.jsx';
@@ -24,7 +26,12 @@ export default function LecturePage() {
   const { moduleId } = useParams();
   // Set by the editor's "View as student" link, so an admin who came from
   // editing this module gets a one-click way back.
-  const editorPath = useLocation().state?.editorPath;
+  const location = useLocation();
+  const editorPath = location.state?.editorPath;
+  // A link straight to a heading (".../modules/2#l5-sets") wins over the saved
+  // position. Read through a ref so clicking the outline doesn't re-run it.
+  const hasHashRef = useRef(false);
+  hasHashRef.current = Boolean(location.hash);
   const [module, setModule] = useState(null);
   const [error, setError] = useState(null);
 
@@ -79,6 +86,8 @@ export default function LecturePage() {
       cancelled = true;
     };
   }, [module]);
+
+  useRememberScroll(module?.id, ready, hasHashRef);
 
   // Opening a module starts it.
   useEffect(() => {
@@ -424,6 +433,60 @@ function waitForLayout() {
         requestAnimationFrame(() => requestAnimationFrame(resolve)),
       ),
   );
+}
+
+// How far down the page the window is, 0 (top) to 1 (very bottom).
+function pageFraction() {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  return max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+}
+
+// Puts the reader back where they left off, and keeps that spot saved as they
+// scroll. Applies to everyone who opens a module (students, admins, super
+// admins), each with their own spot, since progress is stored per signed-in
+// user.
+//
+// Waits for `ready` (math and fonts laid out) before jumping, because earlier
+// the page is shorter than it will be and the fraction would land too high.
+// Nothing is saved until after the jump, so the initial scroll-to-top of a
+// fresh page can't overwrite the saved spot.
+function useRememberScroll(moduleId, ready, hasHashRef) {
+  useEffect(() => {
+    if (moduleId == null || !ready) return;
+
+    if (!hasHashRef.current) {
+      const saved = getScrollPosition(moduleId);
+      if (saved > 0) {
+        const max = document.documentElement.scrollHeight - window.innerHeight;
+        window.scrollTo(0, saved * Math.max(0, max));
+      }
+    }
+
+    let latest = null;
+    let timer = null;
+    function flush() {
+      timer = null;
+      if (latest == null) return;
+      saveScrollPosition(moduleId, latest);
+      latest = null;
+    }
+    function onScroll() {
+      latest = pageFraction();
+      if (timer == null) timer = setTimeout(flush, 200);
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    // Closing the tab or switching away doesn't wait for the debounce.
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+      // Leaving the module (route change) saves the last real scroll position.
+      if (timer != null) clearTimeout(timer);
+      flush();
+    };
+  }, [moduleId, ready, hasHashRef]);
 }
 
 // Tracks how far through the lesson text the reader is (0-1), whether they've

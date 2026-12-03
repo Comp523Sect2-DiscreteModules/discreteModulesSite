@@ -90,6 +90,21 @@ export function recordReading(moduleId, fraction) {
   });
 }
 
+// Where the reader last was on the module page, as a fraction (0-1) of the
+// page's scrollable height. Unlike the reading percent above, this follows the
+// reader both ways: scroll back up and it moves back up, so reopening the
+// module drops them exactly where they left off. A fraction (not pixels) keeps
+// the spot roughly right if the window is resized between visits.
+export function getScrollPosition(moduleId) {
+  const scroll = load()[moduleId]?.scroll;
+  return typeof scroll === 'number' ? Math.min(1, Math.max(0, scroll)) : 0;
+}
+
+export function saveScrollPosition(moduleId, fraction) {
+  const scroll = Math.round(Math.min(1, Math.max(0, fraction)) * 10000) / 10000;
+  update(moduleId, (p) => (p.scroll === scroll ? p : { ...p, scroll }));
+}
+
 export function markCompleted(moduleId) {
   update(moduleId, (p) =>
     p.status === STATUS.COMPLETED
