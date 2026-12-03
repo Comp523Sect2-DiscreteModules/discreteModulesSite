@@ -20,6 +20,7 @@ import {
   SECTION_LABELS,
   sectionOrder,
 } from '../../lessonSections.js';
+import { parseTable } from '../../markdown.js';
 import { useSortable } from '../../useSortable.jsx';
 import LessonSection from './LessonSection.jsx';
 import LessonDocumentsEditor from './LessonDocumentsEditor.jsx';
@@ -580,8 +581,8 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
 }
 
 // Splits lines into editable blocks: a run of "- " lines is one block (a
-// list); every other non-blank line is its own block. Blank lines are
-// separators and don't render.
+// list), as is a whole table; every other non-blank line is its own block.
+// Blank lines are separators and don't render.
 function toBlocks(lines, offset) {
   const isItem = (l) => l.trim().startsWith('- ');
   const blocks = [];
@@ -592,7 +593,10 @@ function toBlocks(lines, offset) {
       continue;
     }
     const start = i;
-    if (isItem(lines[i])) {
+    const table = parseTable(lines, i);
+    if (table) {
+      i += table.count;
+    } else if (isItem(lines[i])) {
       while (i < lines.length && isItem(lines[i])) i++;
     } else {
       i++;

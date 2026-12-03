@@ -6,8 +6,12 @@ const MARKDOWN_ROWS = [
   { you: '## Heading', get: 'A section heading' },
   { you: '### Subheading', get: 'A smaller heading under it' },
   { you: '**bold text**', get: 'Bold text' },
-  { you: '_italic text_', get: 'Italic text' },
+  { you: '_italic text_ or *italic text*', get: 'Italic text' },
   { you: '- an item', get: 'A bulleted list (one "- " per line)' },
+  {
+    you: '| p | q |\n|---|---|\n| T | F |',
+    get: 'A table: a header row, a row of dashes, then one row per line',
+  },
   { you: '$x^2 + 1$', get: 'Inline math, inside a sentence' },
   {
     you: '$$\\int_0^1 x\\,dx$$',
@@ -53,7 +57,7 @@ export default function AuthoringGuide() {
               <tbody>
                 {MARKDOWN_ROWS.map((r) => (
                   <tr key={r.you} className="border-t border-line">
-                    <td className="px-3 py-2 font-mono text-[13px] text-ink">
+                    <td className="whitespace-pre-line px-3 py-2 font-mono text-[13px] text-ink">
                       {r.you}
                     </td>
                     <td className="px-3 py-2">{r.get}</td>
@@ -74,8 +78,8 @@ export default function AuthoringGuide() {
               text.
             </li>
             <li>
-              Links, images, numbered lists and tables aren't supported. Use the
-              video and document options for richer material.
+              Links, images and numbered lists aren't supported. Use the video
+              and document options for richer material.
             </li>
           </ul>
         </section>

@@ -40,6 +40,47 @@ describe('MathContent', () => {
     expect(container.querySelector('p em')).toHaveTextContent('italic');
   });
 
+  it('renders a table with alignment, inline marks and pipes inside math', () => {
+    const md = [
+      'A *truth table* for negation:',
+      '| $p$ | $\\neg p$ | $|p|$ |',
+      '|:---:|---:|---|',
+      '| **T** | F | a \\| b |',
+      '| F | T |',
+      'After the table.',
+    ].join('\n');
+
+    const { container } = render(<MathContent markdown={md} />);
+    const text = (selector) =>
+      [...container.querySelectorAll(selector)].map((el) => el.textContent);
+
+    expect(text('p em')).toEqual(['truth table']);
+    expect(text('th')).toEqual(['$p$', '$\\neg p$', '$|p|$']);
+    expect(text('td')).toEqual(['T', 'F', 'a | b', 'F', 'T', '']);
+    expect(container.querySelector('td strong')).toHaveTextContent('T');
+    expect(container.querySelector('th').style.textAlign).toBe('center');
+    expect(text('p')).toEqual([
+      'A truth table for negation:',
+      'After the table.',
+    ]);
+  });
+
+  it('does not read underscores, asterisks or "<" inside math as markup', () => {
+    const md = 'Let $x_1 + x_2$ and $a^* < b^*$, where 2 * 3 * 4 = 24.';
+
+    const { container } = render(<MathContent markdown={md} />);
+
+    expect(container.querySelector('em')).toBeNull();
+    expect(container.querySelector('p').textContent).toBe(md);
+  });
+
+  it('leaves pipe lines without a divider row as paragraphs', () => {
+    const { container } = render(<MathContent markdown={'| a | b |'} />);
+
+    expect(container.querySelector('table')).toBeNull();
+    expect(container.querySelector('p')).toHaveTextContent('| a | b |');
+  });
+
   it('leaves LaTeX delimiters in the text for MathJax to typeset', () => {
     const { container } = render(
       <MathContent markdown={'Let $p \\land q$.'} />,

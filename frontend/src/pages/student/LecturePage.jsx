@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import {
@@ -64,11 +64,13 @@ export default function LecturePage() {
   const articleRef = useRef(null);
   const endRef = useRef(null);
   const [ready, setReady] = useState(false);
-  const { progress, activeId, reached } = useReadingPosition(
+  const { progress, activeId, reached, select } = useReadingPosition(
     allIds,
     articleRef,
     endRef,
   );
+  const sidebarRef = useRef(null);
+  useFollowActive(sidebarRef, activeId, allIds[0]);
   const [status, setStatus] = useState(
     () => getModuleProgress(moduleId).status,
   );
@@ -171,7 +173,13 @@ export default function LecturePage() {
           </div>
         )}
         <div className="mx-auto flex max-w-shell items-start justify-center gap-10 px-4 sm:px-6 lg:gap-16 lg:px-8">
-          <aside className="sticky top-[63px] hidden w-[236px] shrink-0 flex-col gap-6 py-10 lg:flex">
+          {/* Capped to the space under the navbar so a long outline scrolls on
+              its own, without moving the lesson. The -mx-1/px-1 pair leaves
+              room for focus rings, which the scroll box would otherwise clip. */}
+          <aside
+            ref={sidebarRef}
+            className="sticky top-[63px] -mx-1 hidden max-h-[calc(100dvh-63px)] w-[244px] shrink-0 flex-col gap-6 overflow-y-auto overscroll-contain px-1 py-10 motion-safe:scroll-smooth lg:flex [&>*]:shrink-0"
+          >
             <Link
               to="/"
               className="link inline-flex items-center gap-1.5 self-start text-sm"
@@ -187,7 +195,11 @@ export default function LecturePage() {
             {outline.length > 0 && (
               <nav aria-label="Lesson outline" className="flex flex-col gap-2">
                 <span className="eyebrow text-muted">In this module</span>
-                <Outline outline={outline} activeId={activeId} />
+                <Outline
+                  outline={outline}
+                  activeId={activeId}
+                  onSelect={select}
+                />
               </nav>
             )}
             {module.quiz_form_url && (
@@ -254,7 +266,11 @@ export default function LecturePage() {
                   On this page
                 </summary>
                 <div className="px-2 pb-3">
-                  <Outline outline={outline} activeId={activeId} />
+                  <Outline
+                    outline={outline}
+                    activeId={activeId}
+                    onSelect={select}
+                  />
                 </div>
               </details>
             )}
@@ -360,51 +376,103 @@ function Chip({ children }) {
   );
 }
 
-function Outline({ outline, activeId }) {
+// The lesson being read is tinted, and the exact spot within it (the lesson
+// title or one of its headings) also gets a solid bar down its left edge.
+function Outline({ outline, activeId, onSelect }) {
+  const marker =
+    'bg-primary-soft-2 before:absolute before:inset-y-1 before:left-0 before:w-1 before:rounded-full before:bg-primary';
   return (
     <ol className="flex flex-col gap-2">
-      {outline.map((l) => (
-        <li key={l.id} className="flex flex-col gap-1">
-          <a
-            href={`#${l.id}`}
-            aria-current={activeId === l.id ? 'location' : undefined}
-            className="flex items-start gap-2.5 rounded-md py-1.5 pl-1 pr-2 hover:bg-surface-3"
-          >
-            <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] bg-primary text-xs font-semibold text-primary-fg">
-              {l.n}
-            </span>
-            <span className="text-[15px] font-semibold leading-[21px] text-ink">
-              {l.title}
-            </span>
-          </a>
-          {l.headings.length > 0 && (
-            <ol className="ml-[11px] flex flex-col gap-0.5 border-l border-line pl-2.5">
-              {l.headings.map((h) => {
-                const on = activeId === h.id;
-                return (
-                  <li key={h.id}>
-                    <a
-                      href={`#${h.id}`}
-                      aria-current={on ? 'location' : undefined}
-                      className={`block rounded-md py-1.5 pr-2.5 text-sm leading-5 transition-colors ${
-                        h.level === 2 ? 'pl-[22px]' : 'pl-2.5'
-                      } ${
-                        on
-                          ? 'bg-primary-soft font-semibold text-primary-ink'
-                          : 'font-medium text-ink-2 hover:bg-surface-3 hover:text-ink'
-                      }`}
-                    >
-                      {h.text}
-                    </a>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </li>
-      ))}
+      {outline.map((l) => {
+        const onTitle = activeId === l.id;
+        const inLesson = onTitle || l.headings.some((h) => h.id === activeId);
+        return (
+          <li key={l.id} className="flex flex-col gap-1">
+            <a
+              href={`#${l.id}`}
+              onClick={() => onSelect(l.id)}
+              aria-current={onTitle ? 'location' : undefined}
+              className={`relative flex items-start gap-2.5 rounded-md py-1.5 pl-2.5 pr-2 transition-colors ${
+                onTitle
+                  ? marker
+                  : inLesson
+                    ? 'bg-primary-soft'
+                    : 'hover:bg-surface-3'
+              }`}
+            >
+              <span
+                className={`grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] text-xs font-semibold ${
+                  inLesson
+                    ? 'bg-primary text-primary-fg'
+                    : 'border border-line-strong text-muted'
+                }`}
+              >
+                {l.n}
+              </span>
+              <span
+                className={`text-[15px] font-semibold leading-[21px] ${
+                  inLesson ? 'text-primary-ink' : 'text-ink'
+                }`}
+              >
+                {l.title}
+              </span>
+            </a>
+            {l.headings.length > 0 && (
+              <ol className="ml-[17px] flex flex-col gap-0.5 border-l border-line pl-2.5">
+                {l.headings.map((h) => {
+                  const on = activeId === h.id;
+                  return (
+                    <li key={h.id}>
+                      <a
+                        href={`#${h.id}`}
+                        onClick={() => onSelect(h.id)}
+                        aria-current={on ? 'location' : undefined}
+                        className={`relative block rounded-md py-1.5 pr-2.5 text-sm leading-5 transition-colors ${
+                          h.level === 2 ? 'pl-[22px]' : 'pl-2.5'
+                        } ${
+                          on
+                            ? `${marker} font-semibold text-primary-ink`
+                            : 'font-medium text-ink-2 hover:bg-surface-3 hover:text-ink'
+                        }`}
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
+}
+
+// Scrolls the sidebar (never the page) so the highlighted entry stays in view
+// as the reader moves through the lesson. It only acts when the highlight
+// changes, so browsing the sidebar by hand isn't undone.
+function useFollowActive(sidebarRef, activeId, firstId) {
+  useEffect(() => {
+    const box = sidebarRef.current;
+    const item = box?.querySelector('[aria-current="location"]');
+    if (!item) return;
+    // Back at the start, show the top of the sidebar, module name and all.
+    if (activeId === firstId) {
+      box.scrollTop = 0;
+      return;
+    }
+    const outer = box.getBoundingClientRect();
+    const inner = item.getBoundingClientRect();
+    const margin = 48;
+    if (
+      inner.top < outer.top + margin ||
+      inner.bottom > outer.bottom - margin
+    ) {
+      box.scrollTop +=
+        inner.top + inner.height / 2 - (outer.top + outer.height / 2);
+    }
+  }, [sidebarRef, activeId, firstId]);
 }
 
 // Resolves once MathJax has typeset the page and fonts are loaded (or after a
@@ -489,8 +557,22 @@ function useRememberScroll(moduleId, ready, hasHashRef) {
   }, [moduleId, ready, hasHashRef]);
 }
 
+// The height on screen a heading has to scroll above to count as current.
+// Normally just under the navbar. Over the last screenful it slides down to
+// the bottom edge, because the final sections can never scroll up that far.
+function readingLine() {
+  const top = 140;
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  const band = window.innerHeight - top;
+  if (max <= 0 || band <= 0) return top;
+  const remaining = Math.max(0, max - window.scrollY);
+  return top + band * Math.max(0, 1 - remaining / Math.min(band, max));
+}
+
 // Tracks how far through the lesson text the reader is (0-1), whether they've
-// reached its end, and which outline target they're on.
+// reached its end, and which outline target they're on. `select` records a
+// click in the outline: that entry stays current while it's on screen, until
+// the reader scrolls by hand.
 //
 // Progress is measured against the lesson text itself, not the whole page:
 // 0 at the top, and 1 exactly when the bottom edge of the screen reaches the
@@ -502,6 +584,13 @@ function useReadingPosition(ids, articleRef, endRef) {
     activeId: null,
     reached: false,
   });
+  const selectedRef = useRef(null);
+  const updateRef = useRef(() => {});
+  const select = useCallback((id) => {
+    selectedRef.current = id;
+    // Clicking a section already in place doesn't scroll, so refresh here.
+    updateRef.current();
+  }, []);
 
   useEffect(() => {
     let frame = null;
@@ -522,9 +611,16 @@ function useReadingPosition(ids, articleRef, endRef) {
           : Math.min(1, Math.max(0, window.scrollY / Math.max(1, endScroll)));
       }
       let activeId = ids[0] ?? null;
+      const line = readingLine();
       for (const id of ids) {
         const el = document.getElementById(id);
-        if (el && el.getBoundingClientRect().top < 140) activeId = id;
+        if (el && el.getBoundingClientRect().top < line) activeId = id;
+      }
+      const chosen = selectedRef.current;
+      const rect =
+        chosen && document.getElementById(chosen)?.getBoundingClientRect();
+      if (rect && rect.top >= 0 && rect.top < window.innerHeight) {
+        activeId = chosen;
       }
       setState((s) =>
         Math.abs(s.progress - progress) > 0.002 ||
@@ -537,9 +633,17 @@ function useReadingPosition(ids, articleRef, endRef) {
     function onScroll() {
       if (frame == null) frame = requestAnimationFrame(update);
     }
+    function release() {
+      selectedRef.current = null;
+    }
+    const manual = ['wheel', 'touchstart', 'mousedown', 'keydown'];
+    updateRef.current = onScroll;
     update();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
+    manual.forEach((e) =>
+      window.addEventListener(e, release, { passive: true }),
+    );
     // Math typesetting, fonts and images change the text's height after load.
     const observer =
       articleRef.current && typeof ResizeObserver !== 'undefined'
@@ -549,12 +653,14 @@ function useReadingPosition(ids, articleRef, endRef) {
     return () => {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
+      manual.forEach((e) => window.removeEventListener(e, release));
+      updateRef.current = () => {};
       observer?.disconnect();
       if (frame != null) cancelAnimationFrame(frame);
     };
   }, [ids, articleRef, endRef]);
 
-  return state;
+  return { ...state, select };
 }
 
 function LectureSkeleton() {

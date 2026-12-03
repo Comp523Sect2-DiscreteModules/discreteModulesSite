@@ -225,6 +225,24 @@
   .prose-lesson strong {
     font-weight: 600;
   }
+  .prose-lesson .table-wrap {
+    margin: 0 0 1.25em;
+    overflow-x: auto;
+  }
+  .prose-lesson table {
+    border-collapse: collapse;
+  }
+  .prose-lesson th,
+  .prose-lesson td {
+    min-width: 4em;
+    padding: 0.4em 0.9em;
+    border: 1px solid rgb(var(--c-line));
+    text-align: left;
+  }
+  .prose-lesson th {
+    background: rgb(var(--c-surface-2));
+    font-weight: 600;
+  }
   .prose-lesson a {
     color: rgb(var(--c-primary));
     text-decoration: underline;
