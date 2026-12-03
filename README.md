@@ -149,6 +149,11 @@ removes it. Draft modules' documents stay hidden from students.
   and otherwise answer "PowerPoint conversion is not available on this server".
 - **Size limit.** 25 MB per file; change it with `MAX_UPLOAD_MB`. The proxy in
   front of the app may impose a lower limit of its own.
+- **Order.** In the module editor, each lesson's video, text and documents can be
+  dragged (or moved with the arrows) into any order, and documents can be ordered
+  among themselves. Students see exactly that order. The lesson's order is stored
+  in `lessons.section_order`; the server adds that column on startup if a database
+  lacks it (`ALTER TABLE lessons ADD COLUMN IF NOT EXISTS section_order TEXT[]`).
 - **Existing databases.** The table is created automatically when the server
   starts (`backend/db/attachments.sql`, which never touches existing data), so
   no reset is needed.

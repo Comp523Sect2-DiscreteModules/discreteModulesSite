@@ -4,10 +4,14 @@ import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import DocumentViewer from '../../components/DocumentViewer.jsx';
 import {
   DocumentIcon,
+  GripIcon,
   SlidesIcon,
   TrashIcon,
   UploadIcon,
 } from '../../components/Icons.jsx';
+import ReorderButtons from '../../components/ReorderButtons.jsx';
+import { moveItem } from '../../lessonSections.js';
+import { DropLine, useSortable } from '../../useSortable.jsx';
 
 const ACCEPT = '.pdf,.pptx,.ppsx,.ppt';
 const ACCEPTED = /\.(pdf|pptx|ppsx|ppt)$/i;
@@ -20,11 +24,18 @@ function formatSize(bytes) {
 /**
  * The "Documents" strip on a lesson card in the editor: upload PDFs and
  * PowerPoints (by button or drag and drop), rename, preview exactly what
- * students will see, and remove them. Uploads save immediately; there is no
- * separate Save step.
+ * students will see, put them in order and remove them. Everything saves
+ * immediately; there is no separate Save step.
  */
 export default function LessonDocumentsEditor({ lesson, onChanged }) {
-  const attachments = lesson.attachments ?? [];
+  const saved = lesson.attachments ?? [];
+  // While a new order is being saved it is shown right away.
+  const [pendingIds, setPendingIds] = useState(null);
+  const attachments = pendingIds
+    ? pendingIds.map((id) => saved.find((a) => a.id === id)).filter(Boolean)
+    : saved;
+  const ids = attachments.map((a) => a.id);
+  const sortable = useSortable(ids, moveDocument);
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(null); // the file being uploaded
   const [error, setError] = useState(null);
@@ -58,6 +69,21 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
     if (inputRef.current) inputRef.current.value = '';
   }
 
+  async function moveDocument(id, toIndex) {
+    const next = moveItem(ids, id, toIndex);
+    if (pendingIds || next === ids) return;
+    setError(null);
+    setPendingIds(next);
+    try {
+      await api.reorderAttachments(lesson.id, next);
+      await onChanged();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPendingIds(null);
+    }
+  }
+
   async function rename(attachment, title) {
     const next = title.trim();
     if (!next || next === attachment.title) return;
@@ -74,7 +100,7 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
 
   return (
     <div
-      className="flex flex-col gap-3 border-t border-line bg-surface-2/60 px-[18px] py-3.5"
+      className="flex flex-col gap-3 bg-surface-2/60 px-[18px] py-3.5"
       onDragOver={(e) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
@@ -86,7 +112,9 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        if (!busy) uploadAll(e.dataTransfer.files);
+        // Reordering drags also end here; only dropped files are uploads.
+        if (!busy && e.dataTransfer?.files?.length)
+          uploadAll(e.dataTransfer.files);
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -145,14 +173,34 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
       )}
 
       {attachments.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {attachments.map((a) => {
+        <ul
+          className={`flex flex-col gap-2 ${
+            sortable.dragging ? '[&_iframe]:pointer-events-none' : ''
+          }`}
+        >
+          {attachments.map((a, i) => {
             const Icon =
               a.source_type === 'presentation' ? SlidesIcon : DocumentIcon;
             const open = previewing === a.id;
             return (
-              <li key={a.id} className="flex flex-col gap-2">
+              <li
+                key={a.id}
+                {...sortable.itemProps(a.id)}
+                className={`relative flex flex-col gap-2 transition-opacity ${
+                  sortable.dragKey === a.id ? 'opacity-40' : ''
+                }`}
+              >
+                <DropLine edge={sortable.dropEdge(a.id)} />
                 <div className="flex items-center gap-2.5 rounded-lg border border-line bg-surface px-3 py-2">
+                  {attachments.length > 1 && (
+                    <div
+                      {...(pendingIds ? {} : sortable.handleProps(a.id))}
+                      title={`Drag to move ${a.title}`}
+                      className="-ml-1 grid h-7 w-6 shrink-0 cursor-grab place-items-center rounded text-muted hover:bg-surface-3 hover:text-ink active:cursor-grabbing"
+                    >
+                      <GripIcon className="h-4 w-4" />
+                    </div>
+                  )}
                   <Icon className="h-4 w-4 shrink-0 text-primary" />
                   <input
                     defaultValue={a.title}
@@ -180,6 +228,16 @@ export default function LessonDocumentsEditor({ lesson, onChanged }) {
                   >
                     {open ? 'Hide preview' : 'Preview'}
                   </button>
+                  {attachments.length > 1 && (
+                    <ReorderButtons
+                      id={a.id}
+                      title={a.title}
+                      index={i}
+                      count={attachments.length}
+                      disabled={Boolean(pendingIds)}
+                      onMove={moveDocument}
+                    />
+                  )}
                   <button
                     type="button"
                     aria-label={`Remove ${a.title}`}

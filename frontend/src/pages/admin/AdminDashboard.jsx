@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
+import ReorderButtons from '../../components/ReorderButtons.jsx';
 import {
-  ChevronDownIcon,
-  ChevronUpIcon,
   CloseIcon,
   GripIcon,
   PlusIcon,
@@ -453,35 +452,6 @@ function DeleteButton({ module: m, onClick }) {
     >
       <TrashIcon className="h-4 w-4" />
     </button>
-  );
-}
-
-function ReorderButtons({ id, title, index, count, disabled, onMove }) {
-  const btn =
-    'grid h-7 w-7 place-items-center rounded-md border border-line-strong bg-surface text-ink-2 transition-colors hover:border-primary hover:bg-primary-soft hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line-strong disabled:hover:bg-surface';
-  return (
-    <div className="flex items-center gap-1">
-      <button
-        type="button"
-        aria-label={`Move ${title} up`}
-        title="Move up"
-        disabled={disabled || index <= 0}
-        onClick={() => onMove(id, index - 1)}
-        className={btn}
-      >
-        <ChevronUpIcon />
-      </button>
-      <button
-        type="button"
-        aria-label={`Move ${title} down`}
-        title="Move down"
-        disabled={disabled || index >= count - 1}
-        onClick={() => onMove(id, index + 1)}
-        className={btn}
-      >
-        <ChevronDownIcon />
-      </button>
-    </div>
   );
 }
 

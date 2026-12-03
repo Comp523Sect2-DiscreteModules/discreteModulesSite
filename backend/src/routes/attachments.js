@@ -177,6 +177,58 @@ router.get(
   }),
 );
 
+// PUT /api/lessons/:lessonId/attachments/order  (admin only) -> set the order
+// the lesson's documents appear in. Body: { ids: [5, 4] } listing EVERY
+// document of the lesson in the new order.
+router.put(
+  '/lessons/:lessonId/attachments/order',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const lessonId = parseId(req.params.lessonId);
+    const { ids } = req.body ?? {};
+
+    if (
+      !Array.isArray(ids) ||
+      !ids.every((n) => Number.isInteger(n) && n > 0) ||
+      new Set(ids).size !== ids.length
+    ) {
+      return res
+        .status(400)
+        .json({ error: 'ids must be a list of unique document ids.' });
+    }
+
+    const { rows: existing } = lessonId
+      ? await pool.query(
+          'SELECT id FROM lesson_attachments WHERE lesson_id = $1',
+          [lessonId],
+        )
+      : { rows: [] };
+    const known = new Set(existing.map((r) => r.id));
+    if (ids.length !== known.size || !ids.every((n) => known.has(n))) {
+      return res.status(409).json({
+        error:
+          "This lesson's documents changed since you loaded it. Refresh and try again.",
+      });
+    }
+
+    // One statement, so the new order is applied all at once or not at all.
+    await pool.query(
+      `UPDATE lesson_attachments a
+       SET order_index = v.position
+       FROM unnest($1::int[]) WITH ORDINALITY AS v(id, position)
+       WHERE a.id = v.id AND a.lesson_id = $2`,
+      [ids, lessonId],
+    );
+
+    const { rows } = await pool.query(
+      `SELECT ${ATTACHMENT_COLUMNS} FROM lesson_attachments
+       WHERE lesson_id = $1 ORDER BY order_index, id`,
+      [lessonId],
+    );
+    res.json(rows);
+  }),
+);
+
 // PATCH /api/attachments/:id  (admin only) -> rename
 router.patch(
   '/attachments/:id',

@@ -10,10 +10,18 @@ import {
   ArrowLeftIcon,
   CheckIcon,
   ExternalIcon,
+  GripIcon,
   PlusIcon,
   TrashIcon,
 } from '../../components/Icons.jsx';
 import QuizLink from '../../components/QuizLink.jsx';
+import {
+  moveItem,
+  SECTION_LABELS,
+  sectionOrder,
+} from '../../lessonSections.js';
+import { useSortable } from '../../useSortable.jsx';
+import LessonSection from './LessonSection.jsx';
 import LessonDocumentsEditor from './LessonDocumentsEditor.jsx';
 import LessonVideoEditor from './LessonVideoEditor.jsx';
 import { ErrorState, PublishBadge, Skeleton } from '../../components/ui.jsx';
@@ -29,14 +37,20 @@ export default function ModuleEditor() {
   const [savedOnce, setSavedOnce] = useState(false);
   const [fieldError, setFieldError] = useState(null);
 
+  // Resolves once the reload has finished, so a card can wait for it.
   function refresh() {
-    api
+    return api
       .getModule(moduleId)
       .then(setModule)
       .catch((err) => setError(err.message));
   }
 
-  useEffect(refresh, [moduleId]);
+  // Reload whenever the module in the URL changes (refresh itself is stable
+  // enough: it only reads moduleId).
+  useEffect(() => {
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduleId]);
 
   async function handleModuleFieldSave(field, value) {
     if (value === module[field]) return;
@@ -119,6 +133,7 @@ export default function ModuleEditor() {
               </span>
               <Link
                 to={`/modules/${module.id}`}
+                state={{ editorPath: `/admin/modules/${module.id}` }}
                 className="btn btn-sm btn-secondary h-[38px]"
               >
                 View as student <ExternalIcon className="h-3.5 w-3.5" />
@@ -276,7 +291,36 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
   const editorRef = useRef(null);
   const writeRef = useRef(null);
 
+  // The order of the video, text and documents. While a new order is being
+  // saved it is shown right away rather than waiting for the reload.
+  const [pendingOrder, setPendingOrder] = useState(null);
+  const [reordering, setReordering] = useState(false);
+  const [reorderError, setReorderError] = useState(null);
+  const [announcement, setAnnouncement] = useState('');
+  const order = pendingOrder ?? sectionOrder(lesson);
+  const sortable = useSortable(order, moveSection);
+
   const dirty = editing && draft !== lesson.content_md;
+
+  async function moveSection(key, toIndex) {
+    const next = moveItem(order, key, toIndex);
+    if (reordering || next === order) return;
+    setReordering(true);
+    setReorderError(null);
+    setPendingOrder(next);
+    try {
+      await api.reorderLessonSections(lesson.id, next);
+      await onSaved();
+      setAnnouncement(
+        `Moved ${SECTION_LABELS[key]} to position ${toIndex + 1} of ${next.length}.`,
+      );
+    } catch (err) {
+      setReorderError(err.message);
+    } finally {
+      setPendingOrder(null);
+      setReordering(false);
+    }
+  }
 
   function startEditing() {
     setDraft(lesson.content_md);
@@ -331,7 +375,7 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
                   }`,
               ]
                 .filter(Boolean)
-                .join(' � ')}
+                .join(' · ')}
             </span>
           )}
         </div>
@@ -399,90 +443,138 @@ function LessonCard({ lesson, index, onSaved, onDeleted }) {
         </ConfirmDialog>
       )}
 
-      <LessonVideoEditor lesson={lesson} onChanged={onSaved} />
-      <LessonDocumentsEditor lesson={lesson} onChanged={onSaved} />
-
-      {editing ? (
-        <div
-          ref={editorRef}
-          onKeyDown={handleFormatShortcut}
-          className="border-t border-line"
+      <div className="flex items-center gap-2 border-t border-line bg-primary-soft px-[18px] py-2.5 text-meta text-primary-ink">
+        <GripIcon className="h-4 w-4 shrink-0" />
+        <span>
+          <strong className="font-semibold">
+            Students see these top to bottom.
+          </strong>{' '}
+          Drag a handle or use the arrows to change the order.
+        </span>
+      </div>
+      {reorderError && (
+        <p
+          role="alert"
+          className="border-t border-danger-line bg-danger-soft px-[18px] py-2 text-sm font-semibold text-danger-ink"
         >
-          <MarkdownToolbar
-            getTarget={formatTarget}
-            onClear={() => setConfirmingClear(true)}
-            canClear={draft !== ''}
-          />
-          <div className="grid lg:grid-cols-2">
-            <div className="flex flex-col border-line lg:border-r">
-              <label
-                htmlFor={`lesson-md-${lesson.id}`}
-                className="eyebrow px-[18px] pt-3 text-muted"
-              >
-                Write
-              </label>
-              <textarea
-                id={`lesson-md-${lesson.id}`}
-                ref={writeRef}
-                value={draft}
-                onChange={(e) => {
-                  setDraft(e.target.value);
-                  setRange(null);
-                }}
-                spellCheck={false}
-                placeholder="Start writing. The Markdown guide on the Admin dashboard lists the formatting you can use."
-                className="h-[70vh] min-h-[480px] resize-y border-0 bg-surface px-[18px] pb-[18px] pt-2.5 font-mono text-[13.5px] leading-[1.7] text-ink focus:outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-primary))] focus-visible:outline-none"
-              />
-            </div>
-            <div className="flex min-w-0 flex-col border-t border-line lg:border-t-0">
-              <span className="eyebrow px-[22px] pt-3 text-muted">
-                Preview{' '}
-                <span className="normal-case">· click text to edit</span>
-              </span>
-              <div className="h-[70vh] min-h-[480px] overflow-auto px-[14px] pb-[18px] pt-2">
-                <EditablePreview
-                  value={draft}
-                  onChange={setDraft}
-                  range={range}
-                  setRange={setRange}
-                />
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-surface-2 px-[18px] py-3">
-            <span className="text-meta text-muted">
-              {saveError ? (
-                <span className="font-semibold text-danger-ink">
-                  {saveError}
-                </span>
-              ) : (
-                'Edit on either side; both stay in sync. Math shows as LaTeX while you edit a block.'
-              )}
-            </span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                className="btn btn-sm btn-ghost"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={save}
-                disabled={!dirty || saving}
-                className="btn btn-sm btn-primary"
-              >
-                {saving ? 'Saving…' : 'Save lesson'}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="max-h-56 overflow-hidden border-t border-line px-[22px] pt-4 [mask-image:linear-gradient(#000_50%,transparent)]">
-          <MathContent markdown={lesson.content_md} size="sm" />
-        </div>
+          {reorderError}
+        </p>
       )}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+
+      {order.map((key, i) => (
+        <LessonSection
+          key={key}
+          sectionKey={key}
+          label={SECTION_LABELS[key]}
+          index={i}
+          count={order.length}
+          sortable={sortable}
+          busy={reordering}
+          onMove={moveSection}
+        >
+          {key === 'video' && (
+            <LessonVideoEditor lesson={lesson} onChanged={onSaved} />
+          )}
+          {key === 'documents' && (
+            <LessonDocumentsEditor lesson={lesson} onChanged={onSaved} />
+          )}
+          {key === 'text' && (
+            <>
+              <div className="flex items-center gap-2 px-[18px] pt-3.5">
+                <h4 className="text-sm font-semibold">Lesson text</h4>
+                <span className="text-meta text-muted">Markdown</span>
+              </div>
+              {!editing && !lesson.content_md.trim() && (
+                <p className="px-[18px] pb-4 pt-2 text-sm text-muted">
+                  No text yet. Click Edit content to write it.
+                </p>
+              )}
+              {editing ? (
+                <div ref={editorRef} onKeyDown={handleFormatShortcut}>
+                  <MarkdownToolbar
+                    getTarget={formatTarget}
+                    onClear={() => setConfirmingClear(true)}
+                    canClear={draft !== ''}
+                  />
+                  <div className="grid lg:grid-cols-2">
+                    <div className="flex flex-col border-line lg:border-r">
+                      <label
+                        htmlFor={`lesson-md-${lesson.id}`}
+                        className="eyebrow px-[18px] pt-3 text-muted"
+                      >
+                        Write
+                      </label>
+                      <textarea
+                        id={`lesson-md-${lesson.id}`}
+                        ref={writeRef}
+                        value={draft}
+                        onChange={(e) => {
+                          setDraft(e.target.value);
+                          setRange(null);
+                        }}
+                        spellCheck={false}
+                        placeholder="Start writing. The Markdown guide on the Admin dashboard lists the formatting you can use."
+                        className="h-[70vh] min-h-[480px] resize-y border-0 bg-surface px-[18px] pb-[18px] pt-2.5 font-mono text-[13.5px] leading-[1.7] text-ink focus:outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-primary))] focus-visible:outline-none"
+                      />
+                    </div>
+                    <div className="flex min-w-0 flex-col border-t border-line lg:border-t-0">
+                      <span className="eyebrow px-[22px] pt-3 text-muted">
+                        Preview{' '}
+                        <span className="normal-case">
+                          · click text to edit
+                        </span>
+                      </span>
+                      <div className="h-[70vh] min-h-[480px] overflow-auto px-[14px] pb-[18px] pt-2">
+                        <EditablePreview
+                          value={draft}
+                          onChange={setDraft}
+                          range={range}
+                          setRange={setRange}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-line bg-surface-2 px-[18px] py-3">
+                    <span className="text-meta text-muted">
+                      {saveError ? (
+                        <span className="font-semibold text-danger-ink">
+                          {saveError}
+                        </span>
+                      ) : (
+                        'Edit on either side; both stay in sync. Math shows as LaTeX while you edit a block.'
+                      )}
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(false)}
+                        className="btn btn-sm btn-ghost"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={save}
+                        disabled={!dirty || saving}
+                        className="btn btn-sm btn-primary"
+                      >
+                        {saving ? 'Saving…' : 'Save lesson'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="max-h-56 overflow-hidden px-[22px] pt-4 [mask-image:linear-gradient(#000_50%,transparent)]">
+                  <MathContent markdown={lesson.content_md} size="sm" />
+                </div>
+              )}
+            </>
+          )}
+        </LessonSection>
+      ))}
     </article>
   );
 }

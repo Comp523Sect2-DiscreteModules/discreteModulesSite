@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { api } from '../../api.js';
@@ -11,6 +11,7 @@ vi.mock('../../api.js', () => ({
     updateModule: vi.fn(),
     updateLesson: vi.fn(),
     createLesson: vi.fn(),
+    reorderLessonSections: vi.fn(),
   },
 }));
 
@@ -243,5 +244,122 @@ describe('ModuleEditor new lesson', () => {
       title: 'New lesson',
       content_md: '',
     });
+  });
+});
+
+describe('ModuleEditor lesson section order', () => {
+  const sectionNames = () =>
+    screen
+      .getAllByRole('group', { name: /, section \d of 3$/ })
+      .map((el) => el.getAttribute('aria-label').split(',')[0]);
+
+  it('lists the video, text and documents in the order students see them', async () => {
+    api.getModule.mockResolvedValue(
+      moduleWithLesson({ section_order: ['documents', 'text', 'video'] }),
+    );
+    renderEditor();
+
+    await screen.findByText('Students see these top to bottom.');
+    expect(sectionNames()).toEqual([
+      'Slides & documents',
+      'Lesson text',
+      'Video',
+    ]);
+  });
+
+  it('defaults to video, text, documents when never reordered', async () => {
+    api.getModule.mockResolvedValue(moduleWithLesson());
+    renderEditor();
+
+    await screen.findByText('Students see these top to bottom.');
+    expect(sectionNames()).toEqual([
+      'Video',
+      'Lesson text',
+      'Slides & documents',
+    ]);
+  });
+
+  it('saves the new order when a section is moved with its arrow button', async () => {
+    const user = userEvent.setup();
+    const saved = ['text', 'video', 'documents'];
+    api.getModule
+      .mockResolvedValueOnce(moduleWithLesson())
+      .mockResolvedValue(moduleWithLesson({ section_order: saved }));
+    api.reorderLessonSections.mockResolvedValue({
+      id: 5,
+      section_order: saved,
+    });
+    renderEditor();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Lesson text up' }),
+    );
+
+    expect(api.reorderLessonSections).toHaveBeenCalledWith(5, saved);
+    expect(
+      await screen.findByText(/Moved Lesson text to position 1/),
+    ).toBeInTheDocument();
+    expect(sectionNames()).toEqual([
+      'Lesson text',
+      'Video',
+      'Slides & documents',
+    ]);
+  });
+
+  it('cannot move the first section up or the last one down', async () => {
+    api.getModule.mockResolvedValue(moduleWithLesson());
+    renderEditor();
+
+    expect(
+      await screen.findByRole('button', { name: 'Move Video up' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Move Slides & documents down' }),
+    ).toBeDisabled();
+  });
+
+  it('puts a section where it is dropped after dragging its handle', async () => {
+    const saved = ['documents', 'video', 'text'];
+    api.getModule
+      .mockResolvedValueOnce(moduleWithLesson())
+      .mockResolvedValue(moduleWithLesson({ section_order: saved }));
+    api.reorderLessonSections.mockResolvedValue({
+      id: 5,
+      section_order: saved,
+    });
+    renderEditor();
+
+    await screen.findByText('Students see these top to bottom.');
+    const handle = screen.getByTitle('Drag to move Slides & documents');
+    const target = screen.getByRole('group', { name: /^Video, section 1/ });
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+
+    fireEvent.dragStart(handle, { dataTransfer });
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+
+    await vi.waitFor(() =>
+      expect(api.reorderLessonSections).toHaveBeenCalledWith(5, saved),
+    );
+  });
+
+  it('puts the old order back and says why when saving fails', async () => {
+    const user = userEvent.setup();
+    api.getModule.mockResolvedValue(moduleWithLesson());
+    api.reorderLessonSections.mockRejectedValue(new Error('Server is down.'));
+    renderEditor();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Move Lesson text up' }),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Server is down.',
+    );
+    expect(sectionNames()).toEqual([
+      'Video',
+      'Lesson text',
+      'Slides & documents',
+    ]);
   });
 });

@@ -91,6 +91,11 @@ export const api = {
   reorderModules: (ids) => request('/modules/reorder', json('PUT', { ids })),
   updateLesson: (id, data) => request(`/lessons/${id}`, json('PUT', data)),
   createLesson: (data) => request('/lessons', json('POST', data)),
+  // `sections` lists 'video', 'text' and 'documents' in the order students see them.
+  reorderLessonSections: (id, sections) =>
+    request(`/lessons/${id}/order`, json('PUT', { sections })),
+  reorderAttachments: (lessonId, ids) =>
+    request(`/lessons/${lessonId}/attachments/order`, json('PUT', { ids })),
 
   // Lesson documents. The file is sent as the raw request body (the name goes
   // in the URL), and PowerPoints are converted to PDF by the server.

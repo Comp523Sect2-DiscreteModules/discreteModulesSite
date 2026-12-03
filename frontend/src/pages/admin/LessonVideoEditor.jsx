@@ -64,7 +64,7 @@ export default function LessonVideoEditor({ lesson, onChanged }) {
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-3 border-t border-line bg-surface-2/60 px-[18px] py-3.5"
+      className="flex flex-col gap-3 bg-surface-2/60 px-[18px] py-3.5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-semibold">Video</h4>

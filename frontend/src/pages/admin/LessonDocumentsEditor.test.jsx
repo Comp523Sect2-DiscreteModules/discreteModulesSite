@@ -10,6 +10,7 @@ vi.mock('../../api.js', () => ({
     renameAttachment: vi.fn(),
     deleteAttachment: vi.fn(),
     getAttachmentFile: vi.fn(),
+    reorderAttachments: vi.fn(),
   },
 }));
 // The preview is the real student viewer, covered by its own tests.
@@ -41,6 +42,7 @@ beforeEach(() => {
   api.uploadAttachment.mockResolvedValue({});
   api.renameAttachment.mockResolvedValue({});
   api.deleteAttachment.mockResolvedValue(null);
+  api.reorderAttachments.mockResolvedValue([]);
 });
 
 describe('LessonDocumentsEditor', () => {
@@ -204,5 +206,70 @@ describe('LessonDocumentsEditor', () => {
 
     await waitFor(() => expect(api.deleteAttachment).toHaveBeenCalledWith(4));
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('moves a document up or down and saves the new order', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    render(
+      <LessonDocumentsEditor
+        lesson={lesson([DECK, READING])}
+        onChanged={onChanged}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Move Reading up' }));
+
+    await waitFor(() =>
+      expect(api.reorderAttachments).toHaveBeenCalledWith(7, [5, 4]),
+    );
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it('saves the order when a document is dragged onto another', async () => {
+    render(
+      <LessonDocumentsEditor
+        lesson={lesson([DECK, READING])}
+        onChanged={vi.fn()}
+      />,
+    );
+    const dataTransfer = { setData: vi.fn(), setDragImage: vi.fn() };
+    const target = screen.getByDisplayValue('Week 1 deck').closest('li');
+
+    fireEvent.dragStart(screen.getByTitle('Drag to move Reading'), {
+      dataTransfer,
+    });
+    fireEvent.dragOver(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.reorderAttachments).toHaveBeenCalledWith(7, [5, 4]),
+    );
+  });
+
+  it('only offers reordering when there is more than one document', () => {
+    render(
+      <LessonDocumentsEditor lesson={lesson([DECK])} onChanged={vi.fn()} />,
+    );
+
+    expect(screen.queryByTitle(/Drag to move/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move .* up/ })).toBeNull();
+  });
+
+  it('shows the error and keeps the old order when saving fails', async () => {
+    const user = userEvent.setup();
+    api.reorderAttachments.mockRejectedValue(new Error('Nope.'));
+    render(
+      <LessonDocumentsEditor
+        lesson={lesson([DECK, READING])}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Move Reading up' }));
+
+    expect(await screen.findByText('Nope.')).toBeInTheDocument();
+    const titles = screen.getAllByRole('textbox').map((el) => el.value);
+    expect(titles).toEqual(['Week 1 deck', 'Reading']);
   });
 });

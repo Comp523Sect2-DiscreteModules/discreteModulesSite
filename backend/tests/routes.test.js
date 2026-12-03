@@ -287,6 +287,106 @@ describe('/api/lessons', () => {
   });
 });
 
+describe('PUT /api/lessons/:id/order', () => {
+  const put = (sections, headers = ADMIN) =>
+    request(app).put('/api/lessons/3/order').set(headers).send({ sections });
+
+  it('returns 403 for a student', async () => {
+    const res = await put(['video', 'text', 'documents'], {});
+
+    expect(res.status).toBe(403);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('saves the new order', async () => {
+    pool.query.mockResolvedValueOnce({
+      rows: [{ id: 3, section_order: ['documents', 'video', 'text'] }],
+    });
+
+    const res = await put(['documents', 'video', 'text']);
+
+    expect(res.status).toBe(200);
+    expect(res.body.section_order).toEqual(['documents', 'video', 'text']);
+    expect(pool.query.mock.calls[0][1]).toEqual([
+      ['documents', 'video', 'text'],
+      '3',
+    ]);
+  });
+
+  it.each([
+    ['a missing section', ['video', 'text']],
+    ['a repeated section', ['video', 'video', 'text']],
+    ['an unknown section', ['video', 'text', 'quiz']],
+    ['something that is not a list', 'video,text,documents'],
+  ])('rejects %s', async (_name, sections) => {
+    const res = await put(sections);
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when the lesson does not exist', async () => {
+    pool.query.mockResolvedValueOnce({ rows: [] });
+
+    const res = await put(['video', 'text', 'documents']);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Lesson not found.' });
+  });
+});
+
+describe('PUT /api/lessons/:id/attachments/order', () => {
+  const put = (ids, headers = ADMIN) =>
+    request(app)
+      .put('/api/lessons/3/attachments/order')
+      .set(headers)
+      .send({ ids });
+
+  it('returns 403 for a student', async () => {
+    const res = await put([1, 2], {});
+
+    expect(res.status).toBe(403);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it('numbers the documents in the order given and returns them', async () => {
+    pool.query
+      .mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ id: 2 }, { id: 1 }] });
+
+    const res = await put([2, 1]);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 2 }, { id: 1 }]);
+    expect(pool.query.mock.calls[1][1]).toEqual([[2, 1], 3]);
+  });
+
+  it.each([
+    ['not a list', 'nope'],
+    ['a repeated id', [1, 1]],
+    ['a non-numeric id', [1, 'x']],
+  ])('rejects %s', async (_name, ids) => {
+    const res = await put(ids);
+
+    expect(res.status).toBe(400);
+    expect(pool.query).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when the list is not exactly this lesson's documents", async () => {
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }] });
+
+    const missing = await put([1]);
+    expect(missing.status).toBe(409);
+
+    pool.query.mockResolvedValueOnce({ rows: [{ id: 1 }, { id: 2 }] });
+    const foreign = await put([1, 99]);
+    expect(foreign.status).toBe(409);
+    // Neither attempt got as far as changing anything.
+    expect(pool.query).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('super admin privileges on module routes', () => {
   it('lets a super admin see draft modules like an admin does', async () => {
     pool.query.mockResolvedValue({ rows: [] });

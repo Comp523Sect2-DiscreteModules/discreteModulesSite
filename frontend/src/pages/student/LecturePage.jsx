@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { api } from '../../api.js';
 import {
   getModuleProgress,
@@ -10,6 +10,7 @@ import {
 import MathContent, { extractHeadings } from '../../components/MathContent.jsx';
 import { ArrowLeftIcon } from '../../components/Icons.jsx';
 import QuizLink from '../../components/QuizLink.jsx';
+import { sectionOrder } from '../../lessonSections.js';
 import { LessonDocuments } from '../../components/DocumentViewer.jsx';
 import {
   EmptyState,
@@ -21,6 +22,9 @@ import {
 
 export default function LecturePage() {
   const { moduleId } = useParams();
+  // Set by the editor's "View as student" link, so an admin who came from
+  // editing this module gets a one-click way back.
+  const editorPath = useLocation().state?.editorPath;
   const [module, setModule] = useState(null);
   const [error, setError] = useState(null);
 
@@ -145,6 +149,18 @@ export default function LecturePage() {
       </div>
 
       <div className="bg-surface">
+        {editorPath && (
+          <div className="border-b border-primary-line bg-primary-soft">
+            <div className="mx-auto flex max-w-shell flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6 lg:px-8">
+              <span className="text-sm text-primary-ink">
+                You're previewing this module as a student.
+              </span>
+              <Link to={editorPath} className="btn btn-sm btn-secondary">
+                <ArrowLeftIcon /> Back to editing
+              </Link>
+            </div>
+          </div>
+        )}
         <div className="mx-auto flex max-w-shell items-start justify-center gap-10 px-4 sm:px-6 lg:gap-16 lg:px-8">
           <aside className="sticky top-[63px] hidden w-[236px] shrink-0 flex-col gap-6 py-10 lg:flex">
             <Link
@@ -254,23 +270,46 @@ export default function LecturePage() {
                   {lesson.title}
                 </h2>
 
-                {lesson.video_url && (
-                  <div className="mb-8 aspect-video overflow-hidden rounded-lg border border-line bg-surface-3">
-                    <iframe
-                      src={lesson.video_url}
-                      title={lesson.title}
-                      className="h-full w-full"
-                      allowFullScreen
-                    />
-                  </div>
-                )}
-
-                <MathContent
-                  markdown={lesson.content_md}
-                  idPrefix={`l${lesson.id}-`}
-                />
-
-                <LessonDocuments attachments={lesson.attachments} />
+                {/* The video, text and documents appear in the order the admin
+                    chose in the editor. */}
+                <div className="flex flex-col gap-8">
+                  {sectionOrder(lesson).map((part) => {
+                    if (part === 'video') {
+                      return (
+                        lesson.video_url && (
+                          <div
+                            key={part}
+                            className="aspect-video overflow-hidden rounded-lg border border-line bg-surface-3"
+                          >
+                            <iframe
+                              src={lesson.video_url}
+                              title={lesson.title}
+                              className="h-full w-full"
+                              allowFullScreen
+                            />
+                          </div>
+                        )
+                      );
+                    }
+                    if (part === 'text') {
+                      return (
+                        lesson.content_md?.trim() && (
+                          <MathContent
+                            key={part}
+                            markdown={lesson.content_md}
+                            idPrefix={`l${lesson.id}-`}
+                          />
+                        )
+                      );
+                    }
+                    return (
+                      <LessonDocuments
+                        key={part}
+                        attachments={lesson.attachments}
+                      />
+                    );
+                  })}
+                </div>
               </section>
             ))}
 

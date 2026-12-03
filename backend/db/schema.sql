@@ -53,6 +53,9 @@ CREATE TABLE lessons (
   -- rendered client-side with MathJax per the spec.
   content_md TEXT NOT NULL DEFAULT '',
   video_url TEXT,
+  -- The order students see this lesson's parts in: a permutation of
+  -- 'video', 'text' and 'documents'. NULL (never reordered) means that order.
+  section_order TEXT[],
   order_index INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

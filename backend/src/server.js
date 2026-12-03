@@ -80,6 +80,19 @@ async function start() {
     );
   }
 
+  // Admins can reorder a lesson's video, text and documents; this column
+  // remembers the order. Databases created before that need it added.
+  try {
+    await pool.query(
+      'ALTER TABLE lessons ADD COLUMN IF NOT EXISTS section_order TEXT[]',
+    );
+  } catch (err) {
+    console.warn(
+      `Could not ensure lessons.section_order exists (${err.message}). ` +
+        'Reordering lesson sections will fail until it is added; see the README.',
+    );
+  }
+
   // Lesson documents (PDFs and slides). Like the column above, this lets a
   // database created before the feature pick it up without being reset.
   // The script only uses CREATE ... IF NOT EXISTS, so repeating it is safe.

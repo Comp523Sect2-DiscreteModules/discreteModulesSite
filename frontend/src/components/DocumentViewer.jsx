@@ -393,7 +393,7 @@ function EdgeButton({ side, label, disabled, onClick }) {
 export function LessonDocuments({ attachments }) {
   if (!attachments?.length) return null;
   return (
-    <div className="mt-8 flex flex-col gap-6">
+    <div className="flex flex-col gap-6">
       {attachments.map((a) => (
         <DocumentViewer key={a.id} attachment={a} />
       ))}

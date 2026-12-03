@@ -73,6 +73,43 @@ router.put(
   }),
 );
 
+// The parts of a lesson an admin can put in any order. Students see them top
+// to bottom; a lesson that was never reordered shows them in this order.
+export const LESSON_SECTIONS = ['video', 'text', 'documents'];
+
+// PUT /api/lessons/:id/order  (admin only) -> set the order of the lesson's
+// video, text and documents. Body: { sections: ['text', 'video', 'documents'] }
+// listing every section exactly once.
+router.put(
+  '/:id/order',
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { sections } = req.body;
+
+    if (
+      !Array.isArray(sections) ||
+      sections.length !== LESSON_SECTIONS.length ||
+      !LESSON_SECTIONS.every((s) => sections.includes(s))
+    ) {
+      return res.status(400).json({
+        error: `sections must list each of ${LESSON_SECTIONS.join(', ')} exactly once.`,
+      });
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE lessons SET section_order = $1::text[], updated_at = now()
+       WHERE id = $2
+       RETURNING *`,
+      [sections, req.params.id],
+    );
+
+    if (!rows[0]) {
+      return res.status(404).json({ error: 'Lesson not found.' });
+    }
+    res.json(rows[0]);
+  }),
+);
+
 // DELETE /api/lessons/:id  (admin only) -> remove a lesson from its module
 router.delete(
   '/:id',
