@@ -7,6 +7,7 @@ import { pool } from './db.js';
 import app, { distPath } from './app.js';
 import { authMode, checkAuthConfig } from './auth.js';
 import { bootstrapSuperAdmins } from './bootstrap.js';
+import { waitForDb } from './waitForDb.js';
 
 const PORT = process.env.PORT || 4000;
 const dbDir = path.join(
@@ -30,17 +31,20 @@ async function start() {
     );
   }
 
-  // Fail loudly and clearly if Postgres isn't reachable or the schema
-  // hasn't been applied, instead of letting the first request surface it.
+  // Wait for Postgres to be reachable, but fail loudly and clearly if the
+  // schema hasn't been applied, instead of letting the first request surface it.
   try {
-    await pool.query('SELECT 1 FROM modules LIMIT 1');
-    await pool.query('SELECT onyen, role, active FROM users LIMIT 1');
+    await waitForDb(async () => {
+      await pool.query('SELECT 1 FROM modules LIMIT 1');
+      await pool.query('SELECT onyen, role, active FROM users LIMIT 1');
+    });
   } catch (err) {
     console.error('\n--- Database check failed on startup ---');
     console.error(err.message);
     console.error(
-      'Is Postgres running? Does the database in your .env exist? ' +
-        'Have you run `npm run db:setup` to apply schema.sql and seed.sql?\n',
+      'Check the PG* settings and that the database exists with an up-to-date ' +
+        'schema (see the README). `npm run db:setup` creates it, but ERASES ' +
+        'any existing data.\n',
     );
     process.exit(1);
   }

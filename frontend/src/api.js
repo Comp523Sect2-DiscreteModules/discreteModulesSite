@@ -119,4 +119,5 @@ export const api = {
   getUsers: () => request('/users'),
   addUser: (data) => request('/users', json('POST', data)),
   updateUser: (id, data) => request(`/users/${id}`, json('PATCH', data)),
+  deleteUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
 };

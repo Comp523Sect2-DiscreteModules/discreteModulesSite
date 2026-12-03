@@ -8,6 +8,7 @@ vi.mock('../../api.js', () => ({
     getUsers: vi.fn(),
     addUser: vi.fn(),
     updateUser: vi.fn(),
+    deleteUser: vi.fn(),
   },
 }));
 
@@ -127,6 +128,41 @@ describe('UserManagement', () => {
     expect(
       within(me).getByRole('button', { name: 'Deactivate kristtor' }),
     ).toBeDisabled();
+    expect(
+      within(me).getByRole('button', { name: 'Delete kristtor' }),
+    ).toBeDisabled();
+  });
+
+  it('deletes only after confirming, then drops them from the list', async () => {
+    const user = userEvent.setup();
+    api.deleteUser.mockResolvedValue(null);
+    const table = await renderPage();
+    await within(table).findByText('ada');
+
+    await user.click(
+      within(row(table, 'ada')).getByRole('button', { name: 'Delete ada' }),
+    );
+    expect(api.deleteUser).not.toHaveBeenCalled();
+    expect(screen.getByText(/It does not block them/)).toBeVisible();
+
+    api.getUsers.mockResolvedValue(USERS.filter((u) => u.onyen !== 'ada'));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(api.deleteUser).toHaveBeenCalledWith(2);
+    expect(await screen.findByText('Deleted ada.')).toBeVisible();
+    expect(within(table).queryByText('ada')).not.toBeInTheDocument();
+  });
+
+  it('warns that deleting a deactivated account lifts the block', async () => {
+    const user = userEvent.setup();
+    const table = await renderPage();
+    await within(table).findByText('sam');
+
+    await user.click(
+      within(row(table, 'sam')).getByRole('button', { name: 'Delete sam' }),
+    );
+
+    expect(screen.getByText(/lifts their block/)).toBeVisible();
   });
 
   it('changes a role only after confirming', async () => {

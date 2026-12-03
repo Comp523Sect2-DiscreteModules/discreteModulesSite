@@ -74,9 +74,13 @@ frontend learns who you are from `GET /api/auth/me`.
 | `super_admin` | Everything an admin can, plus manage users (**Users** page).    |
 
 Only a super admin can change roles. They can add an Onyen with a role before
-that person has ever signed in, change roles, and deactivate or reactivate
-accounts. A super admin can't change their own account, and the app can never be
-left without an active super admin.
+that person has ever signed in, change roles, deactivate or reactivate accounts,
+and delete them. A super admin can't change or delete their own account, and the
+app can never be left without an active super admin.
+
+**Deactivate** is how to keep someone out. **Delete** only removes the account:
+if that person signs in again, they get a new student account (so deleting a
+deactivated account also lifts the block). Documents they uploaded stay.
 
 ### Production settings
 

@@ -11,6 +11,52 @@ router.use(requireRole('super_admin'));
 const USER_COLUMNS = `u.id, u.onyen, u.role, u.active, u.created_at,
   u.last_login_at, u.role_changed_at, c.onyen AS role_changed_by`;
 
+const LAST_SUPER_ADMIN = 'There must be at least one active super admin.';
+
+const parseId = (value) => {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+};
+
+// Runs `change` on one user inside a transaction, with that user's row locked.
+// `change` returns { status, body }; anything 400 or above is rolled back.
+async function withLockedUser(id, change) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const found = await client.query(
+      'SELECT id, role, active FROM users WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const result = found.rows[0]
+      ? await change(client, found.rows[0])
+      : { status: 404, body: { error: 'User not found.' } };
+
+    await client.query(result.status < 400 ? 'COMMIT' : 'ROLLBACK');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// True if `target` is the only active super admin. The other super admins' rows
+// are locked too, so two of them removing each other at the same moment can't
+// strand the app.
+async function isLastSuperAdmin(client, target) {
+  if (target.role !== 'super_admin' || !target.active) return false;
+  const others = await client.query(
+    `SELECT id FROM users
+     WHERE role = 'super_admin' AND active = true AND id <> $1
+     FOR UPDATE`,
+    [target.id],
+  );
+  return others.rows.length === 0;
+}
+
 // GET /api/users -> everyone with an account, highest role first
 router.get(
   '/',
@@ -64,16 +110,14 @@ router.post(
 // PATCH /api/users/:id { role?, active? } -> change a role or (de)activate.
 //
 // Guardrails: you can't change yourself, and the app can never be left
-// without an active super admin. Both checks and the update run in one
-// transaction with the affected rows locked, so two super admins demoting
-// each other at the same moment can't strand the app.
+// without an active super admin.
 router.patch(
   '/:id',
   asyncHandler(async (req, res) => {
-    const id = Number(req.params.id);
+    const id = parseId(req.params.id);
     const { role, active } = req.body ?? {};
 
-    if (!Number.isInteger(id) || id < 1) {
+    if (!id) {
       return res.status(404).json({ error: 'User not found.' });
     }
     if (role === undefined && active === undefined) {
@@ -93,61 +137,65 @@ router.patch(
         .json({ error: "You can't change your own role or status." });
     }
 
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
+    const { status, body } = await withLockedUser(
+      id,
+      async (client, target) => {
+        const newRole = role ?? target.role;
+        const newActive = active ?? target.active;
 
-      const found = await client.query(
-        'SELECT id, role, active FROM users WHERE id = $1 FOR UPDATE',
-        [id],
-      );
-      const target = found.rows[0];
-      if (!target) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'User not found.' });
-      }
-
-      const newRole = role ?? target.role;
-      const newActive = active ?? target.active;
-
-      const losesSuperAdmin =
-        target.role === 'super_admin' &&
-        target.active &&
-        (newRole !== 'super_admin' || !newActive);
-      if (losesSuperAdmin) {
-        const others = await client.query(
-          `SELECT id FROM users
-           WHERE role = 'super_admin' AND active = true AND id <> $1
-           FOR UPDATE`,
-          [id],
-        );
-        if (others.rows.length === 0) {
-          await client.query('ROLLBACK');
-          return res
-            .status(400)
-            .json({ error: 'There must be at least one active super admin.' });
+        const losesSuperAdmin = newRole !== 'super_admin' || !newActive;
+        if (losesSuperAdmin && (await isLastSuperAdmin(client, target))) {
+          return { status: 400, body: { error: LAST_SUPER_ADMIN } };
         }
-      }
 
-      const updated = await client.query(
-        `UPDATE users
+        const updated = await client.query(
+          `UPDATE users
          SET role = $2::text,
              active = $3,
              role_changed_by = CASE WHEN $2::text <> role THEN $4 ELSE role_changed_by END,
              role_changed_at = CASE WHEN $2::text <> role THEN now() ELSE role_changed_at END
          WHERE id = $1
          RETURNING id, onyen, role, active`,
-        [id, newRole, newActive, req.user.id],
-      );
+          [id, newRole, newActive, req.user.id],
+        );
+        return { status: 200, body: updated.rows[0] };
+      },
+    );
+    res.status(status).json(body);
+  }),
+);
 
-      await client.query('COMMIT');
-      res.json(updated.rows[0]);
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
+// DELETE /api/users/:id -> remove an account for good. Same guardrails as above.
+//
+// This is not a way to keep someone out: if they sign in again they get a new
+// student account. Deactivate for that. Documents they uploaded and roles they
+// granted stay; the database just forgets who did it (ON DELETE SET NULL).
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const id = parseId(req.params.id);
+    if (!id) {
+      return res.status(404).json({ error: 'User not found.' });
     }
+    if (id === req.user.id) {
+      return res
+        .status(400)
+        .json({ error: "You can't delete your own account." });
+    }
+
+    const { status, body } = await withLockedUser(
+      id,
+      async (client, target) => {
+        if (await isLastSuperAdmin(client, target)) {
+          return { status: 400, body: { error: LAST_SUPER_ADMIN } };
+        }
+        await client.query('DELETE FROM users WHERE id = $1', [id]);
+        return { status: 204 };
+      },
+    );
+
+    if (status === 204) return res.status(204).end();
+    res.status(status).json(body);
   }),
 );
 

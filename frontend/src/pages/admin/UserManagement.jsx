@@ -30,7 +30,9 @@ export default function UserManagement() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState(null);
   const [error, setError] = useState(null);
-  const [change, setChange] = useState(null); // { user, patch, title, body, label }
+  // The change awaiting confirmation: { user, patch, title, body, label }.
+  // A null patch means delete.
+  const [change, setChange] = useState(null);
   const [roleFilter, setRoleFilter] = useState('all');
   const visibleUsers = (users ?? []).filter(
     (u) => roleFilter === 'all' || u.role === roleFilter,
@@ -98,6 +100,18 @@ export default function UserManagement() {
     });
   }
 
+  function askDelete(target) {
+    setChange({
+      user: target,
+      patch: null,
+      title: `Delete ${target.onyen}?`,
+      label: 'Delete',
+      body: target.active
+        ? 'This removes their account for good. It does not block them: if they sign in again, they get a new student account. To keep them out, deactivate them instead.'
+        : 'This removes their account for good and lifts their block: if they sign in again, they get a new, active student account. To keep them out, leave them deactivated.',
+    });
+  }
+
   async function reactivate(target) {
     setNotice('');
     try {
@@ -110,12 +124,18 @@ export default function UserManagement() {
   }
 
   async function applyChange() {
-    await api.updateUser(change.user.id, change.patch);
-    setNotice(
-      change.patch.role
-        ? `${change.user.onyen} is now ${roleLabel(change.patch.role)}.`
-        : `Deactivated ${change.user.onyen}.`,
-    );
+    const { user, patch } = change;
+    if (!patch) {
+      await api.deleteUser(user.id);
+      setNotice(`Deleted ${user.onyen}.`);
+    } else {
+      await api.updateUser(user.id, patch);
+      setNotice(
+        patch.role
+          ? `${user.onyen} is now ${roleLabel(patch.role)}.`
+          : `Deactivated ${user.onyen}.`,
+      );
+    }
     await refresh();
   }
 
@@ -315,7 +335,7 @@ export default function UserManagement() {
                   <td className="whitespace-nowrap px-5 py-3.5 text-sm text-muted">
                     {formatDate(u.last_login_at)}
                   </td>
-                  <td className="px-5 py-3.5 text-right">
+                  <td className="whitespace-nowrap px-5 py-3.5 text-right">
                     {u.active ? (
                       <button
                         type="button"
@@ -336,6 +356,15 @@ export default function UserManagement() {
                         Reactivate
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={isMe}
+                      onClick={() => askDelete(u)}
+                      aria-label={`Delete ${u.onyen}`}
+                      className="btn btn-sm btn-danger-ghost ml-2"
+                    >
+                      Delete
+                    </button>
                   </td>
                 </tr>
               );

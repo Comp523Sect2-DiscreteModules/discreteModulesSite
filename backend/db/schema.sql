@@ -15,9 +15,9 @@ DROP TABLE IF EXISTS users;
 
 -- One row per person who can use the app, identified by their UNC Onyen (the
 -- `uid` the Shibboleth proxy forwards). Rows are created on first sign-in as
--- 'student'; only a super admin can change a role. Accounts are deactivated
--- (active = false), never deleted, so the audit columns keep pointing at
--- someone.
+-- 'student'; only a super admin can change a role. Deactivating (active =
+-- false) blocks someone. Deleting removes their row, which blanks any audit
+-- column pointing at them, and they start over as a student if they return.
 CREATE TABLE users (
   id SERIAL PRIMARY KEY,
   onyen TEXT NOT NULL UNIQUE

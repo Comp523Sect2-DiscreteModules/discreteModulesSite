@@ -412,6 +412,96 @@ describe('managing users (super admin)', () => {
   });
 });
 
+describe('deleting users', () => {
+  const remove = (id, headers = SUPER) =>
+    request(app).delete(`/api/users/${id}`).set(headers);
+
+  it('removes the account from the list', async () => {
+    const id = (await userRow('studentuser')).id;
+
+    const res = await remove(id);
+
+    expect(res.status).toBe(204);
+    const list = (await request(app).get('/api/users').set(SUPER)).body;
+    expect(list.map((u) => u.onyen)).not.toContain('studentuser');
+  });
+
+  it('gives a deleted person a new student account if they return', async () => {
+    const before = await userRow('adminuser');
+    await pool.query('UPDATE users SET active = false WHERE id = $1', [
+      before.id,
+    ]);
+    await remove(before.id);
+
+    const res = await request(app).get('/api/auth/me').set(ADMIN);
+
+    expect(res.body).toEqual({ onyen: 'adminuser', role: 'student' });
+    expect((await userRow('adminuser')).id).not.toBe(before.id);
+  });
+
+  it('keeps what they did, without their name on it', async () => {
+    const other = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'secondsuper', role: 'super_admin' });
+    const up = await request(app)
+      .post('/api/lessons/1/attachments')
+      .query({ name: 'notes.pdf' })
+      .set(as('secondsuper'))
+      .set('Content-Type', 'application/octet-stream')
+      .send(Buffer.from('%PDF-1.7 stand-in'));
+    const studentId = (await userRow('studentuser')).id;
+    await request(app)
+      .patch(`/api/users/${studentId}`)
+      .set(as('secondsuper'))
+      .send({ role: 'admin' });
+
+    const res = await remove(other.body.id);
+
+    expect(res.status).toBe(204);
+    const { rows } = await pool.query(
+      'SELECT created_by FROM lesson_attachments WHERE id = $1',
+      [up.body.id],
+    );
+    expect(rows).toEqual([{ created_by: null }]);
+    expect(await userRow('studentuser')).toMatchObject({
+      role: 'admin',
+      role_changed_by: null,
+    });
+  });
+
+  it('will not let a super admin delete their own account', async () => {
+    const id = (await userRow('superuser')).id;
+
+    const res = await remove(id);
+
+    expect(res.status).toBe(400);
+    expect(await userRow('superuser')).toBeDefined();
+  });
+
+  it('returns 404 for a user that does not exist', async () => {
+    expect((await remove(99999)).status).toBe(404);
+  });
+
+  it('two super admins deleting each other at once never leaves zero', async () => {
+    const other = await request(app)
+      .post('/api/users')
+      .set(SUPER)
+      .send({ onyen: 'secondsuper', role: 'super_admin' });
+    const superId = (await userRow('superuser')).id;
+
+    await Promise.all([
+      remove(other.body.id),
+      remove(superId, as('secondsuper')),
+    ]);
+
+    const { rows } = await pool.query(
+      "SELECT count(*)::int AS n FROM users WHERE role = 'super_admin' AND active",
+    );
+    expect(rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('the users table itself', () => {
   it.each([
     ['an uppercase Onyen', 'UPPER', 'student'],

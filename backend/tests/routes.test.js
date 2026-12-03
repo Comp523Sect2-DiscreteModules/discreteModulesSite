@@ -426,6 +426,7 @@ describe('/api/users is for super admins only', () => {
       ['get', '/api/users'],
       ['post', '/api/users'],
       ['patch', '/api/users/2'],
+      ['delete', '/api/users/2'],
     ]) {
       const res = await request(app)[method](url).set(headers).send({});
 
@@ -524,6 +525,25 @@ describe('PATCH /api/users/:id validation', () => {
       .patch('/api/users/1')
       .set({ ...SUPER_ADMIN, 'x-test-user-id': '1' })
       .send({ role: 'student' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/your own/);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+});
+
+describe('DELETE /api/users/:id validation', () => {
+  it('returns 404 for a non-numeric id', async () => {
+    const res = await request(app).delete('/api/users/abc').set(SUPER_ADMIN);
+
+    expect(res.status).toBe(404);
+    expect(pool.connect).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete the caller's own account", async () => {
+    const res = await request(app)
+      .delete('/api/users/1')
+      .set({ ...SUPER_ADMIN, 'x-test-user-id': '1' });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/your own/);
